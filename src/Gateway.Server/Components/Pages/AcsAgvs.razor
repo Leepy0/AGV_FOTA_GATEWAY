@@ -7,7 +7,7 @@
 <h1>ACS AGV 연결 현황</h1>
 <p class="muted">TAPE AGV 만 · 연결 = ACS 의 IP 와 최근 UDP 출처 IP 일치</p>
 <div class="banner @(Inventory.Enabled ? "info" : "")">
-    @(Inventory.Enabled ? $"ACS 목록 동기화: {Inventory.LastResult}" : "ACS 목록 동기화 꺼짐 (AcsMapInventory.Enabled)")
+    @(Inventory.Enabled ? $"ACS 목록 동기화: {Inventory.LastResult}" : "ACS 목록 동기화 꺼짐 — 관리자가 설정 화면에서 ACS 서버 IP 를 넣으면 켜짐")
     · 마지막 성공 @(Inventory.LastOk?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "-")
     <button @onclick="Refresh" disabled="@busy">지금 새로고침</button>
 </div>

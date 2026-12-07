@@ -26,29 +26,90 @@ public sealed class AcsMapInventoryService : BackgroundService
     public IReadOnlyList<AcsMapAgv> Snapshot { get { lock (_lock) return _items.ToArray(); } }
     public string LastResult { get { lock (_lock) return _lastResult; } }
     public DateTimeOffset? LastOk { get { lock (_lock) return _lastOk; } }
-    public bool Enabled => _opt.Enabled;
+    /// <summary>설정 Enabled 이거나 화면에서 서버 IP 를 넣었으면 주기적으로 받아옴</summary>
+    public bool Enabled => _opt.Enabled || ServerAddress is not null;
 
-    public AcsMapInventoryService(IOptions<AcsMapInventoryOptions> options, AcsRestPublisher http, AgvRegistry registry, ILogger<AcsMapInventoryService> log)
-    { _opt = options.Value; _http = http; _registry = registry; _log = log; }
+    readonly string? _serverFile;
+    AcsServerAddress? _server;
+    CancellationTokenSource _wake = new();
+    /// <summary>화면에서 입력한 ACS 서버 주소. null 이면 설정(AcsMapInventory.BaseUrl) 그대로</summary>
+    public AcsServerAddress? ServerAddress { get { lock (_lock) return _server; } }
+    /// <summary>지금 쓰는 지도 API(subareas·agv-info) 베이스</summary>
+    public string EffectiveBaseUrl { get { var s = ServerAddress; return s is null ? _opt.BaseUrl : s.ApplyTo(_opt.BaseUrl); } }
+    /// <summary>지금 쓰는 TAPE 상태 API 베이스. TapeBaseUrl 이 비었으면 지도 API 와 같음, 있으면 호스트만 바꾸고 포트는 설정 그대로</summary>
+    public string EffectiveTapeBaseUrl
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_opt.TapeBaseUrl)) return EffectiveBaseUrl;
+            var s = ServerAddress;
+            return s is null ? _opt.TapeBaseUrl : s.ApplyTo(_opt.TapeBaseUrl, withPort: false);
+        }
+    }
+    public string ConfiguredBaseUrl => _opt.BaseUrl;
 
-    AcsRestSettings Settings(string path, string? baseUrl = null) => new(string.IsNullOrWhiteSpace(baseUrl) ? _opt.BaseUrl : baseUrl, path, "GET", _opt.AuthType, _opt.AuthValue, _opt.ApiKeyHeader, _opt.TimeoutMs);
+    public AcsMapInventoryService(IOptions<AcsMapInventoryOptions> options, AcsRestPublisher http, AgvRegistry registry, ILogger<AcsMapInventoryService> log, IOptions<GatewayOptions>? gateway = null)
+    {
+        _opt = options.Value; _http = http; _registry = registry; _log = log;
+        if (gateway?.Value.DataDir is { Length: > 0 } dir)
+        {
+            _serverFile = Path.Combine(dir, "acs_server.json");
+            _server = AcsServerAddress.Load(_serverFile);
+        }
+    }
+
+    /// <summary>화면에서 서버 IP 입력. 비우면 설정값으로 돌아감. 파일에 저장해 재시작 뒤에도 유지하고 바로 다시 받아오게 깨움</summary>
+    public string? SetServerAddress(string? input)
+    {
+        if (!AcsServerAddress.TryParse(input, out var address, out var error)) return error;
+        if (_serverFile is not null)
+        {
+            try { AcsServerAddress.Save(_serverFile, address); }
+            catch (Exception e) { _log.LogWarning(e, "ACS server address save failed"); return "저장 실패: " + e.Message; }
+        }
+        CancellationTokenSource old;
+        lock (_lock)
+        {
+            // 다른 서버의 목록이 남아 있으면 헷갈리므로 주소가 바뀌면 비우고 새로 받음
+            if (!Equals(_server, address)) { _items = []; _lastOk = null; }
+            _server = address; old = _wake; _wake = new();
+            _lastResult = Enabled ? $"{EffectiveBaseUrl} 로 조회 중…" : "비활성화됨 (AcsMapInventory.Enabled=false · 서버 IP 없음)";
+        }
+        _log.LogInformation("ACS map server address set to {Address}", address?.ToString() ?? "(config)");
+        try { old.Cancel(); } catch { }
+        try { Changed?.Invoke(); } catch { }
+        return null;
+    }
+
+    AcsRestSettings Settings(string path, string baseUrl) => new(baseUrl, path, "GET", _opt.AuthType, _opt.AuthValue, _opt.ApiKeyHeader, _opt.TimeoutMs);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_opt.Enabled) { SetResult("비활성화됨 (AcsMapInventory.Enabled=false)"); return; }
+        if (!Enabled) SetResult("비활성화됨 (AcsMapInventory.Enabled=false · 서버 IP 없음)");
         while (!stoppingToken.IsCancellationRequested)
         {
-            try { await RefreshAsync(stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception e) { _log.LogWarning(e, "ACS map inventory refresh failed"); SetResult("실패: " + e.Message); }
-            try { await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(_opt.IntervalSec, 10, 3600)), stoppingToken); }
+            CancellationToken wake;
+            lock (_lock) wake = _wake.Token;
+            if (Enabled)
+            {
+                try { await RefreshAsync(stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception e) { _log.LogWarning(e, "ACS map inventory refresh failed"); SetResult("실패: " + e.Message); }
+            }
+            // 주기만큼 기다리되, 서버 IP 를 바꾸면 바로 깨어 새 주소로 받아옴
+            using var both = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, wake);
+            try { await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(_opt.IntervalSec, 10, 3600)), both.Token); }
+            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested) { }
             catch (OperationCanceledException) { break; }
         }
     }
 
     public async Task RefreshAsync(CancellationToken ct = default)
     {
-        var subareas = await _http.GetAsync(Settings(_opt.SubareasPath), ct);
+        var server = ServerAddress;
+        var baseUrl = EffectiveBaseUrl;
+        var tapeBaseUrl = EffectiveTapeBaseUrl;
+        var subareas = await _http.GetAsync(Settings(_opt.SubareasPath, baseUrl), ct);
         if (!subareas.Ok) { SetResult("subareas 조회 실패: " + subareas); return; }
         var codes = new HashSet<string>(StringComparer.Ordinal);
         using (var doc = JsonDocument.Parse(subareas.Body))
@@ -67,7 +128,7 @@ public sealed class AcsMapInventoryService : BackgroundService
         var query = string.Join("&", codes.OrderBy(x => x, StringComparer.Ordinal)
             .Select(x => Uri.EscapeDataString("subareaCode[]") + "=" + Uri.EscapeDataString(x)));
         var path = _opt.AgvInfoPath + (_opt.AgvInfoPath.Contains('?') ? "&" : "?") + query;
-        var response = await _http.GetAsync(Settings(path), ct);
+        var response = await _http.GetAsync(Settings(path, baseUrl), ct);
         if (!response.Ok) { SetResult("agv-info 조회 실패: " + response); return; }
 
         var mapRows = new List<JsonElement>();
@@ -79,7 +140,7 @@ public sealed class AcsMapInventoryService : BackgroundService
         }
 
         // The second API provides live tape/status fields. Its path may include query parameters.
-        var tapeResponse = await _http.GetAsync(Settings(_opt.TapePath, _opt.TapeBaseUrl), ct);
+        var tapeResponse = await _http.GetAsync(Settings(_opt.TapePath, tapeBaseUrl), ct);
         if (!tapeResponse.Ok) { SetResult("TAPE 상태 API 조회 실패: " + tapeResponse); return; }
         var tapeRows = new List<JsonElement>();
         using (var doc = JsonDocument.Parse(tapeResponse.Body))
@@ -122,6 +183,7 @@ public sealed class AcsMapInventoryService : BackgroundService
         var duplicates = parsed.Where(x => x.AgvId.Length > 0).GroupBy(x => x.AgvId, StringComparer.OrdinalIgnoreCase).Count(g => g.Count() > 1);
         lock (_lock)
         {
+            if (!Equals(server, _server)) return;   // 조회 중에 서버 IP 가 바뀜 — 옛 서버 결과는 버림
             _items = parsed.GroupBy(x => x.AgvId.Length > 0 ? x.AgvId : x.AgvCode, StringComparer.OrdinalIgnoreCase)
                 .Select(g => g.First()).OrderBy(x => x.Product).ThenBy(x => x.Name).ThenBy(x => x.AgvId).ToArray();
             _lastOk = DateTimeOffset.UtcNow;
