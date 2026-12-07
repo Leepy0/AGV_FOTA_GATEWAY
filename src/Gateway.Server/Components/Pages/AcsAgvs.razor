@@ -7,11 +7,19 @@
 <h1>ACS AGV 연결 현황</h1>
 <p class="muted">TAPE AGV 만 · 연결 = ACS 의 IP 와 최근 UDP 출처 IP 일치</p>
 <div class="banner @(Inventory.Enabled ? "info" : "")">
-    @(Inventory.Enabled ? $"ACS 목록 동기화: {Inventory.LastResult}" : "ACS 목록 동기화 꺼짐 (AcsMapInventory.Enabled)")
+    @(Inventory.Enabled ? $"ACS 목록 동기화: {Inventory.LastResult}" : "ACS 목록 동기화 꺼짐 (AcsMapInventory.Enabled) — 아래에 ACS 서버 IP 를 넣으면 켜짐")
     · 마지막 성공 @(Inventory.LastOk?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "-")
     <button @onclick="Refresh" disabled="@busy">지금 새로고침</button>
 </div>
 @if (error.Length > 0) { <div class="banner err">@error</div> }
+
+<div class="filters">
+    <div class="m3-field"><input @bind="serverInput" @bind:event="oninput" @onkeydown="ServerKey" placeholder="예: 10.20.30.40 또는 10.20.30.40:8000" /><label>ACS 서버 IP</label></div>
+    <button @onclick="ApplyServer" disabled="@busy">적용</button>
+    @if (Inventory.ServerAddress is not null) { <button @onclick="ResetServer" disabled="@busy">설정값으로</button> }
+    <span class="muted small">지도 API <code>@Inventory.EffectiveBaseUrl</code> · TAPE API <code>@Inventory.EffectiveTapeBaseUrl</code>@(Inventory.ServerAddress is null ? " (설정값)" : "")</span>
+</div>
+@if (serverMessage.Length > 0) { <div class="banner @(serverError ? "err" : "info")">@serverMessage</div> }
 
 <div class="filters">
     <div class="m3-field"><input @bind="acsKeyFilter" @bind:event="oninput" list="acsKeyOptions" placeholder="전체 또는 직접 입력" /><label>ACS KEY</label></div>
@@ -70,6 +78,9 @@ else
     string productFilter = "";
     string statusFilter = "";
     string textFilter = "";
+    string serverInput = "";
+    string serverMessage = "";
+    bool serverError;
 
     List<AcsMapAgv> Filtered => Inventory.Snapshot.Where(a =>
         Has(a.AcsKey, acsKeyFilter) &&
@@ -84,7 +95,20 @@ else
     IEnumerable<string> Statuses => Inventory.Snapshot.Select(a => a.StatusLabel).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x);
     static bool Has(string value, string filter) => filter.Length == 0 || value.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
-    protected override void OnInitialized() => Inventory.Changed += OnChanged;
+    protected override void OnInitialized()
+    {
+        serverInput = Inventory.ServerAddress?.ToString() ?? "";
+        Inventory.Changed += OnChanged;
+    }
+    void ServerKey(KeyboardEventArgs e) { if (e.Key == "Enter") ApplyServer(); }
+    void ApplyServer()
+    {
+        if (Inventory.SetServerAddress(serverInput) is { } problem) { serverMessage = problem; serverError = true; return; }
+        serverInput = Inventory.ServerAddress?.ToString() ?? "";
+        serverMessage = Inventory.ServerAddress is null ? "서버 IP 를 비워 설정값을 씁니다." : $"서버 IP {serverInput} 저장 · {Inventory.EffectiveBaseUrl} 로 조회합니다.";
+        serverError = false;   // 받아오기는 서비스가 바로 깨어나 새 주소로 함
+    }
+    void ResetServer() { serverInput = ""; ApplyServer(); }
     async Task Refresh()
     {
         busy = true; error = "";
