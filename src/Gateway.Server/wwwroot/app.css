@@ -131,6 +131,7 @@ textarea.json { width: 100%; min-height: 28rem; font-family: Consolas, monospace
 .stats { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s3) 0; }
 .stat { padding: var(--s1) var(--s3); border-radius: var(--r3); border: 1px solid var(--line); background: var(--card); font-size: var(--fs); min-height: 32px; cursor: pointer; }
 .stat b { font-weight: 600; margin-right: var(--s1); }
+span.stat { display: inline-flex; align-items: center; cursor: default; } /* 버튼이 아닌 수량 표시: 버튼처럼 세로 가운데 정렬 */
 .stat.on { border-color: var(--pri); background: var(--pri-soft); color: var(--pri-soft-text); }
 .stat.warn b { color: var(--warn); }
 .stat-group { display: inline-flex; gap: var(--s1); align-items: center; padding-left: var(--s3); border-left: 1px solid var(--line); flex-wrap: wrap; }
