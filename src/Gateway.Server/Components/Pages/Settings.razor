@@ -11,6 +11,7 @@
 @inject AcsRelayService Acs
 @inject AcsPositionPushService Push
 @inject AcsInventoryPullService Inv
+@inject AcsMapInventoryService MapInv
 @inject IOptions<AcsInventoryOptions> InvOpt
 @inject AgvGroupStore Groups
 @inject Gateway.Server.Data.GatewayDb Db
@@ -82,6 +83,22 @@
 </section>
 
 <section class="card">
+    <h2>ACS 서버 IP (ACS AGV 연결 현황 화면의 지도·TAPE API)</h2>
+    <p class="muted small">입력한 IP 를 API 베이스로 씀 · 포트를 안 적으면 설정 포트 유지 · TAPE API 는 따로 정한 포트 유지 · 바로 반영(재시작 불필요) · 비우면 설정값 · 위의 관리자 토큰 필요</p>
+    <div class="row-buttons">
+        <input @bind="serverInput" @bind:event="oninput" @onkeydown="ServerKey" placeholder="예: 10.20.30.40 또는 10.20.30.40:8000" disabled="@(!settingsAuthorized)" />
+        <button @onclick="ApplyServer" disabled="@(!settingsAuthorized)">적용</button>
+        @if (MapInv.ServerAddress is not null) { <button @onclick="ResetServer" disabled="@(!settingsAuthorized)">설정값으로</button> }
+    </div>
+    @if (serverMessage.Length > 0) { <div class="msg @(serverError ? "err" : "")" role="status">@serverMessage</div> }
+    <dl class="kv">
+        <dt>지도 API</dt><dd class="mono">@MapInv.EffectiveBaseUrl @(MapInv.ServerAddress is null ? "(설정값)" : "")</dd>
+        <dt>TAPE API</dt><dd class="mono">@MapInv.EffectiveTapeBaseUrl</dd>
+        <dt>상태</dt><dd>@(MapInv.Enabled ? MapInv.LastResult : "사용 안 함 (AcsMapInventory.Enabled=false · 서버 IP 없음)") · 마지막 성공 @(MapInv.LastOk?.ToLocalTime().ToString("HH:mm:ss") ?? "-")</dd>
+    </dl>
+</section>
+
+<section class="card">
     <h2>ACS 위치 보고 (REST)</h2>
     <dl class="kv">
         <dt>상태</dt><dd>@(Push.Enabled ? (Push.LogOnly ? "로그만 (LogOnly=true, 실제 전송 안 함)" : Push.FailStreak > 0 ? $"오류 연속 {Push.FailStreak}회" : "발행 중") : "사용 안 함 (AcsApi.Enabled=false)")</dd>
@@ -129,7 +146,21 @@
     bool settingsError;
     bool settingsBusy;
     // ACS 중계·위치 보고·소속 받기 상태가 연 시점 값에 멈추지 않게 3초마다 다시 그린다
-    protected override void OnInitialized() { settingsJson = SettingsEditor.ReadMasked(); timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 3000, 3000); }
+    string serverInput = "";
+    string serverMessage = "";
+    bool serverError;
+    void ServerKey(KeyboardEventArgs e) { if (e.Key == "Enter") ApplyServer(); }
+    void ApplyServer()
+    {
+        // 화면 버튼이 잠겨 있어도 토큰을 다시 확인 (관리자만 서버 IP 변경)
+        if (!SettingsEditor.ValidateEditToken(settingsToken)) { serverMessage = "관리자 토큰이 올바르지 않습니다."; serverError = true; return; }
+        if (MapInv.SetServerAddress(serverInput) is { } problem) { serverMessage = problem; serverError = true; return; }
+        serverInput = MapInv.ServerAddress?.ToString() ?? "";
+        serverMessage = MapInv.ServerAddress is null ? "서버 IP 를 비워 설정값을 씁니다." : $"서버 IP {serverInput} 저장 · {MapInv.EffectiveBaseUrl} 로 조회합니다.";
+        serverError = false;
+    }
+    void ResetServer() { serverInput = ""; ApplyServer(); }
+    protected override void OnInitialized() { serverInput = MapInv.ServerAddress?.ToString() ?? ""; settingsJson = SettingsEditor.ReadMasked(); timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 3000, 3000); }
     void AuthorizeSettings() { settingsAuthorized = SettingsEditor.ValidateEditToken(settingsToken); settingsMessage = settingsAuthorized ? "쓰기 권한을 확인했습니다." : "관리자 토큰이 올바르지 않습니다."; settingsError = !settingsAuthorized; }
     void LoadSettings() { try { settingsJson = SettingsEditor.ReadMasked(); settingsMessage = "현재 파일을 다시 읽었습니다."; settingsError = false; } catch (Exception e) { settingsMessage = e.Message; settingsError = true; } }
     void SaveSettings() { settingsBusy = true; try { SettingsEditor.Save(settingsJson, settingsToken); settingsJson = SettingsEditor.ReadMasked(); settingsMessage = "설정을 저장했습니다. 실행 중인 서비스에는 아직 적용되지 않았습니다."; settingsError = false; } catch (Exception e) { settingsMessage = e.Message; settingsError = true; } finally { settingsBusy = false; } }
