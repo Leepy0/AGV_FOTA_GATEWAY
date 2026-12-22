@@ -69,16 +69,17 @@ public sealed class CfgBulkService
     /// <summary>입력 검사. 문제 없으면 null, 있으면 사유</summary>
     public static string? Check(IReadOnlyList<BulkChange> changes, IReadOnlyCollection<int> agvs, int batchSize)
     {
-        if (changes.Count == 0) return "바꿀 항목이 없습니다";
-        if (agvs.Count == 0) return "대상 호기가 없습니다";
+        if (changes.Count == 0) return "바꿀 항목이 없음";
+        if (agvs.Count == 0) return "대상 호기가 없음";
         if (agvs.Any(a => a is < 1 or > 99)) return "호기 번호는 1~99";
         if (batchSize is < 1 or > 50) return "한 번에 바꿀 호기 수는 1~50";
+        if (changes.Select(c => c.Key).Distinct().Count() != changes.Count) return "같은 항목을 두 번 바꿀 수 없음";
         foreach (var c in changes)
         {
             if (!CfgSnapshot.BulkKeys.Contains(c.Key)) return $"일괄로 바꿀 수 없는 항목: {c.Key} (호기마다 다른 agv·ip 는 제외)";
-            if (c.Value.Length == 0 || c.Value.Length > 150 || c.Value.Any(ch => ch is '\r' or '\n' or '\0')) return $"{c.Key} 값이 비었거나 깁니다(150자 이하·한 줄)";
+            if (c.Value.Length == 0 || c.Value.Length > 150 || c.Value.Any(ch => ch is '\r' or '\n' or '\0')) return $"{c.Key} 값이 비었거나 너무 김 (150자 이하·한 줄)";
+            if (CfgValue.Problem(c.Key, c.Value) is { } problem) return problem;
         }
-        if (changes.Select(c => c.Key).Distinct().Count() != changes.Count) return "같은 항목을 두 번 바꿀 수 없습니다";
         return null;
     }
 
@@ -90,7 +91,7 @@ public sealed class CfgBulkService
         BulkRun run;
         lock (_lock)
         {
-            if (_run?.State == BulkRunState.Running) throw new InvalidOperationException("이미 실행 중인 일괄 변경이 있습니다");
+            if (_run?.State == BulkRunState.Running) throw new InvalidOperationException("이미 실행 중인 일괄 변경이 있음");
             run = new BulkRun
             {
                 Changes = changes, BatchSize = batchSize, Targets = ids.Select(a => new BulkTarget { Agv = a }).ToList(),
@@ -116,7 +117,7 @@ public sealed class CfgBulkService
                 if (Ineligible(t.Agv) is { } why) { t.State = BulkTargetState.Skipped; t.Message = why; }
             Notify();
             var runnable = run.Targets.Where(t => t.State == BulkTargetState.Waiting).Select(t => t.Agv).ToList();
-            if (runnable.Count == 0) { Finish(run, BulkRunState.Failed, "바꿀 수 있는 호기가 없습니다 (모두 건너뜀)"); return; }
+            if (runnable.Count == 0) { Finish(run, BulkRunState.Failed, "바꿀 수 있는 호기가 없음 (모두 건너뜀)"); return; }
 
             var batches = CfgDrift.Batches(runnable, run.BatchSize);
             for (int i = 0; i < batches.Count; i++)
@@ -124,11 +125,11 @@ public sealed class CfgBulkService
                 run.CurrentBatch = i + 1;
                 Notify();
                 var results = await Task.WhenAll(batches[i].Select(a => ApplyOneAsync(run, run.Targets.First(t => t.Agv == a), ct)));
-                if (ct.IsCancellationRequested) { SkipRest(run, "취소됨"); Finish(run, BulkRunState.Cancelled, "취소했습니다"); return; }
+                if (ct.IsCancellationRequested) { SkipRest(run, "취소됨"); Finish(run, BulkRunState.Cancelled, "취소함"); return; }
                 if (results.Any(ok => !ok))
                 {
                     SkipRest(run, "앞 묶음 실패로 건너뜀");
-                    Finish(run, BulkRunState.Failed, $"묶음 {i + 1}/{batches.Count} 에서 실패 — 나머지는 적용하지 않았습니다");
+                    Finish(run, BulkRunState.Failed, $"묶음 {i + 1}/{batches.Count} 에서 실패 — 나머지는 적용하지 않음");
                     return;
                 }
             }
@@ -146,7 +147,7 @@ public sealed class CfgBulkService
     string? Ineligible(int agv)
     {
         var a = _reg.Get(agv);
-        if (a?.Status is null) return "호기를 모름 (heartbeat 없음)";
+        if (a?.Status is null) return "호기 정보 모름 (상태 신호 미수신)";
         if (!a.Online(_opt.OfflineAfterSec)) return "오프라인";
         if (a.InConflict(_opt.OfflineAfterSec)) return "호기 번호 충돌 중";
         if (a.Status.DspState is "downloading" or "programming") return "메인보드 작업 중";
@@ -175,31 +176,31 @@ public sealed class CfgBulkService
     {
         try
         {
-            Set(t, BulkTargetState.Applying, "set 전송");
+            Set(t, BulkTargetState.Applying, "새 설정 보내는 중");
             foreach (var c in run.Changes)
             {
                 var r = await _ch.RequestCfgAsync(t.Agv, $"set {c.Key} {c.Value}", ReplyTimeout, ct);
-                if (!r.Ok) return Fail(t, $"set {c.Key}: {r.Error}");
-                if (!r.Text!.StartsWith("ok ", StringComparison.Ordinal)) return Fail(t, $"set {c.Key} 거부: {r.Text.Trim()}");
+                if (!r.Ok) return Fail(t, $"{c.Key} 변경 실패: {r.Error}");
+                if (!r.Text!.StartsWith("ok ", StringComparison.Ordinal)) return Fail(t, $"{c.Key} 변경 거부: {r.Text.Trim()}");
             }
             var save = await _ch.RequestCfgAsync(t.Agv, "save", ReplyTimeout, ct);
-            if (!save.Ok) return Fail(t, $"save: {save.Error}");
-            if (!save.Text!.StartsWith("saved", StringComparison.Ordinal)) return Fail(t, $"save 거부: {save.Text.Trim()}");
+            if (!save.Ok) return Fail(t, $"저장 실패: {save.Error}");
+            if (!save.Text!.StartsWith("saved", StringComparison.Ordinal)) return Fail(t, $"저장 거부: {save.Text.Trim()}");
 
             var upBefore = _reg.Get(t.Agv)?.Status?.UpSeconds ?? 0;
             var rb = await _ch.RequestCfgAsync(t.Agv, "reboot", ReplyTimeout, ct);
-            if (!rb.Ok) return Fail(t, $"reboot: {rb.Error} — 저장은 됐으므로 설정을 직접 확인하세요");
-            if (!rb.Text!.StartsWith("rebooting", StringComparison.Ordinal)) return Fail(t, $"reboot 거부: {rb.Text.Trim()} — 저장만 된 상태, 재부팅 뒤 적용");
+            if (!rb.Ok) return Fail(t, $"재부팅 명령 실패: {rb.Error} — 저장은 완료, 설정 직접 확인 필요");
+            if (!rb.Text!.StartsWith("rebooting", StringComparison.Ordinal)) return Fail(t, $"재부팅 거부: {rb.Text.Trim()} — 저장만 된 상태, 재부팅해야 적용");
 
-            Set(t, BulkTargetState.Rebooting, "재부팅 후 돌아오기를 기다림");
+            Set(t, BulkTargetState.Rebooting, "재부팅 후 재접속 대기");
             if (!await WaitBackAsync(t.Agv, upBefore, ct))
-                return Fail(t, $"{(int)RebootWait.TotalSeconds}초 안에 확정된 상태로 돌아오지 않음 — 새 설정으로 서버에 닿지 못하면 브리지가 이전 설정으로 되돌아갑니다");
+                return Fail(t, $"{(int)RebootWait.TotalSeconds}초 안에 확정된 상태로 돌아오지 않음 — 새 설정으로 서버에 닿지 못하면 브리지가 이전 설정으로 되돌아감");
 
-            Set(t, BulkTargetState.Verifying, "설정 읽어 확인");
+            Set(t, BulkTargetState.Verifying, "설정을 다시 읽어 확인 중");
             var got = await _store.CollectAsync(t.Agv, ct);
             if (!got.Ok) { Set(t, BulkTargetState.Done, $"적용됨 (검증 생략: {got.Message})"); return true; }
             var wrong = run.Changes.Where(c => !Matches(got.Snapshot!, c)).Select(c => c.Key).ToList();
-            if (wrong.Count > 0) return Fail(t, $"반영 안 됨: {string.Join(", ", wrong)} — 서버에 닿지 못해 이전 설정으로 되돌아갔을 수 있습니다");
+            if (wrong.Count > 0) return Fail(t, $"반영 안 됨: {string.Join(", ", wrong)} — 서버에 닿지 못해 이전 설정으로 되돌아갔을 수 있음");
             Set(t, BulkTargetState.Done, "적용·확인 완료");
             return true;
         }

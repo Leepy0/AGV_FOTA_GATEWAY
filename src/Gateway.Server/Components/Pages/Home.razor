@@ -12,48 +12,47 @@
 <PageTitle>호기 현황 · AGV FOTA</PageTitle>
 <h1>호기 현황</h1>
 <p class="freshness @(Stale ? "stale" : "muted")" role="status">
-    @if (all.Count == 0) { <text>호기 신호를 아직 받지 못했습니다</text> }
-    else if (Stale) { <text>⚠ 마지막 수신 @Ago(lastSeen) — @(Opt.Value.OfflineAfterSec)초 넘게 어느 호기의 신호도 받지 못했습니다. 서버 UDP @Opt.Value.UdpPort 수신과 네트워크를 확인하세요.</text> }
-    else { <text>마지막 수신 @Ago(lastSeen) · 호기 신호 @(Opt.Value.OfflineAfterSec)초 넘게 없으면 오프라인 · 행을 누르면 상세</text> }
+    @if (all.Count == 0) { <text>호기 상태 신호 수신 대기 중</text> }
+    else if (Stale) { <text>⚠ 전 호기 신호 끊김 (마지막 수신 @Ago(lastSeen)) — 서버 UDP @Opt.Value.UdpPort 포트와 네트워크 확인 필요</text> }
+    else { <text>마지막 수신 @Ago(lastSeen) · @(Opt.Value.OfflineAfterSec)초 이상 신호 없으면 오프라인 · 호기 번호를 누르면 상세 정보</text> }
 </p>
 
 @if (all.Count == 0)
 {
-    <div class="empty">아직 보이는 호기가 없습니다. 브리지의 <code>server</code> IP 가 이 PC 이고 UDP @Opt.Value.UdpPort 이 열려 있는지 확인하세요 (<a href="settings">설정</a> 에서 이 PC 의 IP 를 볼 수 있습니다).</div>
+    <div class="empty">접속한 호기 없음 — 확인할 것: ① 브리지 설정의 서버 IP(<code>server</code>)가 이 PC 의 IP 인지 ② 이 PC 방화벽에서 UDP @Opt.Value.UdpPort 허용 여부. 이 PC 의 IP 는 <a href="settings">설정</a>에서 관리자 토큰 입력 후 표시</div>
 }
 else
 {
-    @if (conflicts.Count > 0)
+    @* 조치가 필요한 것만 위에: 오류(빨강) 한 칸, 안내(파랑) 한 칸 — 목록이 화면 아래로 밀리지 않게 *@
+    @if (conflicts.Count > 0 || clockBad.Count > 0)
     {
-        <div class="banner err" role="alert">
-            ⚠ <b>호기 번호 충돌</b>
-            @foreach (var c in conflicts) { <span class="badge bad" title="충돌 @(c.ConflictCount)회 · 마지막 @Ago(c.ConflictAt)">@c.Id.ToString("D2") 호기 · @c.EndPoint ↔ @c.ConflictEndPoint</span> }
-            <br /><span class="small">배포·수동 전송 제외 — 한쪽 브리지의 agv 번호를 고치세요</span>
+        <div class="banner err slim" role="alert">
+            @if (conflicts.Count > 0)
+            {
+                <p>⚠ <b>호기 번호 충돌</b> — 같은 번호를 쓰는 브리지가 둘. 배포·수동 전송 제외, 한쪽 번호(<code>agv</code>) 변경 필요
+                @foreach (var c in conflicts) { <span class="badge bad" title="충돌 @(c.ConflictCount)회 · 마지막 @Ago(c.ConflictAt)">@c.Id.ToString("D2") 호기 · @c.EndPoint ↔ @c.ConflictEndPoint</span> }</p>
+            }
+            @if (clockBad.Count > 0)
+            {
+                <p>⚠ <b>브리지 시각이 서버와 다름 @clockBad.Count 대</b> (허용 @Opt.Value.ClockSkewWarnMs ms) — @(Opt.Value.ClockAutoSync ? "자동으로 맞추는 중" : "호기 상세의 [브리지 시각 맞추기] 필요")
+                @foreach (var c in clockBad.Take(10)) { <span class="badge bad">@c.Id.ToString("D2") @ClockText(c)</span> }</p>
+            }
         </div>
     }
-    @if (!relDismissed && Rel.Latest is { } latest && all.Count(a => latest.IsOutdated(a.Status?.Fw)) is var oldN and > 0)
+    var oldN = Rel.Latest is { } lt ? all.Count(a => lt.IsOutdated(a.Status?.Fw)) : 0;
+    var noOrig = NoOriginalByVersion();
+    @if (!noticeDismissed && (oldN > 0 || noOrig.Count > 0))
     {
-        <div class="banner info row">
-            <span class="grow">브리지 새 버전 <b>v@(latest.Version.ToString(3))</b> · 구버전 @oldN 대 → <a href="firmware">펌웨어</a></span>
-            <button type="button" @onclick="() => relDismissed = true">닫기</button>
-        </div>
-    }
-    @if (!origDismissed && NoOriginalByVersion() is { Count: > 0 } noOrig)
-    {
-        @* 원본 없는 메인보드 버전 — 점검 필요 수에는 넣지 않는다 (처음엔 전 호기가 해당돼 다른 경고를 가림) *@
-        <div class="banner info row">
-            <span class="grow">⚠ 메인보드 원본(.out·.map) 없는 버전
-                @foreach (var g in noOrig.Take(8)) { <span class="badge warn" title="@NoOriginalTitle">@g.ver · @g.n 대</span> }
-                → <a href="firmware">펌웨어</a> 에 패키지(.dsppkg)로 올리세요</span>
-            <button type="button" @onclick="() => origDismissed = true">닫기</button>
-        </div>
-    }
-    @if (clockBad.Count > 0)
-    {
-        <div class="banner err" role="alert">
-            ⚠ <b>시각 어긋남 @clockBad.Count 대</b> (@Opt.Value.ClockSkewWarnMs ms 초과)
-            @foreach (var c in clockBad.Take(10)) { <span class="badge bad">@c.Id.ToString("D2") @ClockText(c)</span> }
-            <span class="small">@(Opt.Value.ClockAutoSync ? "자동 보정 중" : "자동 보정 꺼짐 — 호기 상세의 [시각 동기]")</span>
+        @* 빌드 원본 없는 메인보드 버전은 여기서만 알린다 — 처음엔 전 호기가 해당돼 '점검' 열에 넣으면 실제 이상을 가린다 *@
+        <div class="banner info slim row">
+            <div class="grow">
+                @if (oldN > 0) { <p>브리지 새 버전 <b>v@(Rel.Latest!.Version.ToString(3))</b> 있음 · 이전 버전 사용 중 @oldN 대 → <a href="firmware">펌웨어 화면에서 가져오기</a></p> }
+                @if (noOrig.Count > 0)
+                {
+                    <p title="@NoOriginalTitle">메인보드 빌드 원본(.out·.map) 미보관 버전: @string.Join(", ", noOrig.Take(8).Select(g => $"{g.ver} ({g.n}대)"))@(noOrig.Count > 8 ? " …" : "") → <a href="firmware">펌웨어 화면에 패키지(.dsppkg) 올리기</a></p>
+                }
+            </div>
+            <button type="button" @onclick="() => noticeDismissed = true">닫기</button>
         </div>
     }
     @* 개요(요약 카드, 누르면 거름) → 구역 → 목록 → 행을 눌러 상세 *@
@@ -61,8 +60,8 @@ else
         <button type="button" class="kpi @(filter == "all" ? "on" : "")" @onclick='() => filter = "all"'><div class="v">@all.Count</div><div class="l">전체 호기</div></button>
         <button type="button" class="kpi @(filter == "on" ? "on" : "")" @onclick='() => filter = "on"'><div class="v">@onlineN<small>/ @all.Count</small></div><div class="l">온라인</div></button>
         <button type="button" class="kpi @(filter == "off" ? "on" : "")" @onclick='() => filter = "off"'><div class="v">@(all.Count - onlineN)</div><div class="l">오프라인</div></button>
-        <button type="button" class="kpi @(attnN > 0 ? "attn" : "") @(filter == "attn" ? "on" : "")" @onclick='() => filter = "attn"' title="충돌·OTA 미확정·시각 편차·프레임 손실·RSSI 약함 등 확인이 필요한 온라인 호기"><div class="v">@(attnN > 0 ? "⚠ " : "")@attnN</div><div class="l">점검 필요</div></button>
-        @if (busyDsp > 0) { <button type="button" class="kpi attn @(filter == "dsp" ? "on" : "")" @onclick='() => filter = "dsp"'><div class="v">@busyDsp</div><div class="l">메인보드 작업 중</div></button> }
+        <button type="button" class="kpi @(attnN > 0 ? "attn" : "") @(filter == "attn" ? "on" : "")" @onclick='() => filter = "attn"' title="번호 충돌·새 펌웨어 확정 전·시각 차이·통신 누락·Wi-Fi 신호 매우 약함 등 확인이 필요한 온라인 호기"><div class="v">@(attnN > 0 ? "⚠ " : "")@attnN</div><div class="l">점검 필요</div></button>
+        @if (busyDsp > 0) { <button type="button" class="kpi attn @(filter == "dsp" ? "on" : "")" @onclick='() => filter = "dsp"'><div class="v">@busyDsp</div><div class="l">메인보드 펌웨어 받는 중·굽는 중</div></button> }
     </div>
     @if (Groups.Count > 0 && Groups.Tree.Children.Count > 0)
     {
@@ -72,41 +71,41 @@ else
                 var zOn = all.Count(a => z.AllAgvs.Contains(a.Id) && On(a));
                 var zAttn = all.Count(a => z.AllAgvs.Contains(a.Id) && On(a) && Issues(a).Count > 0);
                 <button type="button" class="zone @(group == z.Path ? "on" : "")" aria-pressed="@(group == z.Path ? "true" : "false")" @onclick="() => group = group == z.Path ? string.Empty : z.Path">
-                    <b>@z.Name</b><span>온라인 @zOn / @z.Count@(zAttn > 0 ? $" · 점검 {zAttn}" : "")</span>
+                    <b>@z.Name</b> <span>온라인 @zOn / @z.Count@(zAttn > 0 ? $" · 점검 필요 {zAttn}" : "")</span>
                 </button>
             }
         </div>
     }
     <div class="stats">
         <span class="stat-group">
-            <span class="muted small">브리지 fw</span>
+            <span class="muted small">브리지 펌웨어</span>
             @foreach (var g in all.Where(On).GroupBy(FwKey).OrderByDescending(g => g.Count()))
             {
-                <button class="stat @(filter == "fw:" + g.Key ? "on" : "")" @onclick='() => filter = "fw:" + g.Key'>@g.Key <b>×@g.Count()</b></button>
+                <button class="stat @(filter == "fw:" + g.Key ? "on" : "")" @onclick='() => filter = "fw:" + g.Key'>@(g.Key == "?" ? "버전 모름" : g.Key) <b>×@g.Count()</b></button>
             }
         </span>
         <span class="stat-group">
-            <span class="muted small">메인보드</span>
+            <span class="muted small">메인보드 펌웨어</span>
             @foreach (var g in all.Where(On).GroupBy(DspKey).OrderByDescending(g => g.Count()))
             {
-                <button class="stat @(filter == "dsp:" + g.Key ? "on" : "")" @onclick='() => filter = "dsp:" + g.Key' title="@(g.Key == "-" ? "브리지가 메인보드 OTA 를 지원하지 않음 (0.5.0 미만)" : g.Key == "?" ? "브리지가 메인보드 앱에서 버전 응답을 못 받음" : "")">@g.Key <b>×@g.Count()</b></button>
+                <button class="stat @(filter == "dsp:" + g.Key ? "on" : "")" @onclick='() => filter = "dsp:" + g.Key' title="@(g.Key == "-" ? "메인보드 원격 배포 미지원 브리지 (펌웨어 0.5.0 미만)" : g.Key == "?" ? "메인보드가 버전 응답을 하지 않음" : "")">@(g.Key == "?" ? "버전 모름" : g.Key == "-" ? "미지원" : g.Key) <b>×@g.Count()</b></button>
             }
         </span>
         @if (Groups.Count > 0)
         {
-            <select class="grp" value="@group" @onchange="e => group = e.Value?.ToString() ?? string.Empty" title="구역으로 거르기" aria-label="구역으로 거르기">
+            <select class="grp" value="@group" @onchange="e => group = e.Value?.ToString() ?? string.Empty" aria-label="구역 선택 — 고른 구역의 호기만 표시">
                 <option value="">구역 전체</option>
                 @* 브라우저가 option 앞쪽 ASCII 공백을 지우므로 들여쓰기는 NBSP(U+00A0) + 단계 표시. 마우스를 올리면 전체 경로 *@
                 @foreach (var n in Groups.Tree.Descendants()) { <option value="@n.Path" title="@n.Path">@Indent(n.Level)@n.Name (@n.Count)</option> }
             </select>
         }
-        <input class="search" @bind="search" @bind:event="oninput" placeholder="검색: 호기·IP·버전·구역" aria-label="호기 검색 (호기·IP·버전·구역)" />
+        <input class="search" @bind="search" @bind:event="oninput" placeholder="호기 번호·이름·IP·버전·구역" aria-label="호기 검색 (번호·이름·IP·버전·구역)" />
     </div>
 
-    <div class="table-wrap">
-        <table class="grid clickable">
+    <div class="table-wrap" tabindex="0" role="group" aria-label="호기 목록">
+        <table class="grid clickable cards">
             <thead>
-                <tr><th>호기</th><th>구역</th><th>상태</th><th>브리지 fw</th><th>메인보드 앱 / 부트</th><th>스테이징</th><th>RSSI</th><th>점검</th></tr>
+                <tr><th>호기</th><th>상태</th><th>구역</th><th title="Wi-Fi 신호 세기 (dBm, 0 에 가까울수록 강함)">Wi-Fi 신호</th><th>브리지 펌웨어</th><th title="앱 = 주행 프로그램, 부트로더 = 앱을 새로 굽는 프로그램">메인보드 앱 / 부트로더</th><th title="브리지가 받아 두고 아직 메인보드에 굽지 않은 펌웨어">받아 둔 펌웨어</th><th>점검 필요</th></tr>
             </thead>
             <tbody>
                 @foreach (var a in Visible())
@@ -114,16 +113,16 @@ else
                     var on = On(a);
                     var st = a.Status;
                     var conflict = a.InConflict(Opt.Value.OfflineAfterSec);
-                    <tr class="@(on ? "" : "off") @(sel == a.Id ? "sel" : "")" tabindex="0" aria-expanded="@(sel == a.Id ? "true" : "false")"
-                        @onclick="() => Toggle(a.Id)" @onkeydown="e => RowKey(e, a.Id)">
-                        <td><b>@a.Id.ToString("D2")</b>@if (conflict) { <span class="badge bad" title="같은 번호 장치: @a.ConflictEndPoint (사용 중 @a.EndPoint)">충돌</span> }</td>
-                        <td class="zonecell" title="@(Groups.Get(a.Id)?.Group.Path)">@(Zone(Groups.Get(a.Id)?.Group.Path).main)<small>@(Zone(Groups.Get(a.Id)?.Group.Path).rest)</small></td>
-                        <td><span class="dot @(on ? "ok" : "bad")"></span>@(on ? "온라인" : $"오프라인 · {Ago(a.LastSeen)}")</td>
-                        <td>@st?.Fw</td>
-                        <td title="@(st?.DspState == "nopart" ? "브리지에 dspfw 파티션 없음 — USB 전체 굽기 필요" : st?.PkgNoPart == true ? PkgNoPartTitle : st?.DspState == "" ? "브리지 0.5.0 미만" : on && NoOriginal(a) ? NoOriginalTitle : on && st?.HasArchivedOriginals == true ? $"원본(.out·.map)은 브리지가 보관 중 — 패키지 {st.DspPkgId} ({st.DspPkgVer})" : "")">@(st is null || string.IsNullOrEmpty(st.DspState) ? "-" : $"{(st.HasDsp ? st.Dsp : "?")} / {st.DspBoot}")@(st?.DspState == "programming" ? " ⟳ 프로그래밍" : st?.DspState == "nopart" ? " ⚠ 파티션 없음" : "")@if (st?.PkgNoPart == true) { <span class="warn-text"> ⚠ 패키지 파티션 없음</span> }@if (on && NoOriginal(a)) { <span class="warn-text"> ⚠원본</span> }</td>
-                        <td>@StagedText(st)</td>
-                        <td class="@Rssi(st?.Rssi).cls" title="@Rssi(st?.Rssi).text">@(st is null || st.Rssi == 0 ? "" : st.Rssi)</td>
-                        <td>@if (on) { @foreach (var i in Issues(a)) { <span class="badge warn" title="@IssueHint(i)">⚠ @i</span> } }</td>
+                    var zone = Zone(Groups.Get(a.Id)?.Group.Path);
+                    <tr class="@(on ? "" : "off") @(sel == a.Id ? "sel" : "")" @onclick="() => Toggle(a.Id)">
+                        <td><button type="button" class="rowbtn" aria-expanded="@(sel == a.Id ? "true" : "false")" aria-label="@($"{a.Id:D2} 호기 상세 정보")">@a.Id.ToString("D2")</button>@if (conflict) { <span class="badge bad" title="같은 번호 브리지: @a.ConflictEndPoint (사용 중 @a.EndPoint)">번호 충돌</span> }</td>
+                        <td data-label="상태"><span class="dot @(on ? "ok" : "bad")"></span>@(on ? "온라인" : $"오프라인 · {Ago(a.LastSeen)}")</td>
+                        <td class="zonecell" data-label="구역" title="@(Groups.Get(a.Id)?.Group.Path)">@(zone.main.Length == 0 ? "구역 미등록" : zone.main)<small>@zone.rest</small></td>
+                        <td data-label="Wi-Fi 신호" class="@RssiLevel.Css(st?.Rssi)">@(st is null || st.Rssi == 0 ? "-" : $"{st.Rssi} {RssiLevel.Text(st.Rssi)}")</td>
+                        <td data-label="브리지 펌웨어">@(st?.Fw is { Length: > 0 } bf ? bf : "-")</td>
+                        <td data-label="메인보드 앱 / 부트로더" title="@MainTitle(a)">@(st is null || string.IsNullOrEmpty(st.DspState) ? "-" : $"{(st.HasDsp ? st.Dsp : "버전 모름")} / {st.DspBoot}")@(st?.DspState == "programming" ? " · 굽는 중" : "")</td>
+                        <td data-label="받아 둔 펌웨어">@(StagedText(st) is { Length: > 0 } sg ? sg : "-")</td>
+                        <td class="full" data-label="점검 필요">@if (on && Issues(a) is { Count: > 0 } iss) { @foreach (var i in iss) { <span class="badge warn" title="@IssueHint(i)">⚠ @i</span> } } else { <text>-</text> }</td>
                     </tr>
                     @if (sel == a.Id)
                     {
@@ -133,18 +132,18 @@ else
                                     <b>@a.Id.ToString("D2") 호기</b>
                                     <a href="trace?agv=@a.Id" @onclick:stopPropagation>통신 로그</a>
                                     <a href="jobs?agv=@a.Id" @onclick:stopPropagation>이 호기에 배포</a>
-                                    <a href="groups?path=@Uri.EscapeDataString(Groups.Get(a.Id)?.Group.Path ?? "")" @onclick:stopPropagation>구역 @(Groups.Get(a.Id) is null ? "(미등록)" : "")</a>
-                                    @if (st?.HasClock == true) { <button @onclick='() => Do(a.Id, Link.SendTime, "시각 동기")' @onclick:stopPropagation title="서버 시각을 브리지에 보냅니다">시각 동기</button> }
-                                    @if (!on) { <button class="danger" @onclick="() => Forget(a)" @onclick:stopPropagation>기록 삭제</button> }
+                                    <a href="groups?path=@Uri.EscapeDataString(Groups.Get(a.Id)?.Group.Path ?? "")" @onclick:stopPropagation>구역 @(Groups.Get(a.Id) is null ? "등록" : "수정")</a>
+                                    @if (st?.HasClock == true) { <button @onclick='() => Do(a.Id, Link.SendTime, "서버 시각")' @onclick:stopPropagation title="서버 시각을 브리지로 보내 맞춤">브리지 시각 맞추기</button> }
+                                    @if (!on) { <button class="danger" @onclick="() => Forget(a)" @onclick:stopPropagation>목록에서 삭제</button> }
                                     @if (result is { } r && r.agv == a.Id) { <span class="msg @(r.ok ? "" : "err")" role="status">@r.text</span> }
                                 </div>
                                 <div class="row-buttons small">
-                                    <span class="muted small">원격 진단</span>
-                                    <button @onclick='() => Diag(a.Id, "설정 읽기", "cfg json")' @onclick:stopPropagation disabled="@(diagBusy || !on)">설정 읽기</button>
-                                    <button @onclick='() => Diag(a.Id, "상태 읽기", "stat json")' @onclick:stopPropagation disabled="@(diagBusy || !on)">상태 읽기</button>
-                                    <button @onclick="() => Scan(a.Id)" @onclick:stopPropagation disabled="@(diagBusy || !on)" title="주변 2.4GHz AP 목록 (브리지 0.7.0+). 2~3초 동안 중계가 느려질 수 있어 AGV 정지 상태에서만">AP 스캔</button>
-                                    <button @onclick='() => Diag(a.Id, "서버 ping", "nettest")' @onclick:stopPropagation disabled="@(diagBusy || !on)" title="브리지에서 서버로 ping 3회 (브리지 0.7.0+)">서버 ping</button>
-                                    @if (diagBusy && diag is null) { <span class="muted small">기다리는 중…</span> }
+                                    <span class="muted small">브리지에서 바로 읽기</span>
+                                    <button @onclick='() => Diag(a.Id, "브리지 설정값", "cfg json")' @onclick:stopPropagation disabled="@(diagBusy || !on)">브리지 설정값</button>
+                                    <button @onclick='() => Diag(a.Id, "브리지 동작 상태", "stat json")' @onclick:stopPropagation disabled="@(diagBusy || !on)">브리지 동작 상태</button>
+                                    <button @onclick="() => Scan(a.Id)" @onclick:stopPropagation disabled="@(diagBusy || !on)" title="호기 주변 2.4GHz Wi-Fi AP 목록 (브리지 0.7.0 이상). 2~3초 통신 지연 — AGV 정지 상태에서만">주변 Wi-Fi 찾기</button>
+                                    <button @onclick='() => Diag(a.Id, "서버 통신 시험", "nettest")' @onclick:stopPropagation disabled="@(diagBusy || !on)" title="브리지에서 서버로 ping 3회 (브리지 0.7.0 이상)">서버 통신 시험</button>
+                                    @if (diagBusy && diag is null) { <span class="muted small">응답 대기 중…</span> }
                                 </div>
                                 @if (diag is { } d && d.Agv == a.Id)
                                 {
@@ -152,33 +151,34 @@ else
                                     @if (d.Scan is { } scan)
                                     {
                                         <table class="grid">
-                                            <thead><tr><th>SSID</th><th>RSSI</th><th>채널</th><th>보안</th></tr></thead>
-                                            <tbody>@foreach (var s in scan) { <tr><td>@s.Ssid</td><td class="@Rssi(s.Rssi).cls">@s.Rssi</td><td>@s.Ch</td><td>@s.Auth</td></tr> }</tbody>
+                                            <thead><tr><th>Wi-Fi 이름(SSID)</th><th>신호(dBm)</th><th>채널</th><th>보안 방식</th></tr></thead>
+                                            <tbody>@foreach (var s in scan) { <tr><td>@s.Ssid</td><td class="@RssiLevel.Css(s.Rssi)">@s.Rssi</td><td>@s.Ch</td><td>@s.Auth</td></tr> }</tbody>
                                         </table>
-                                        @if (scan.Count == 0) { <div class="muted small">보이는 AP 가 없습니다.</div> }
+                                        @if (scan.Count == 0) { <div class="muted small">찾은 Wi-Fi 없음</div> }
                                     }
-                                    else if (d.Text is not null) { <pre class="log small">@d.Text</pre> }
+                                    else if (d.Text is not null) { <pre class="log small" tabindex="0">@d.Text</pre> }
                                 }
                                 @if (st is not null)
                                 {
                                     <dl class="kv">
                                         <dt>마지막 수신</dt><dd>@a.LastSeen.ToLocalTime().ToString("HH:mm:ss") (@Ago(a.LastSeen))</dd>
-                                        <dt>가동</dt><dd>@Up(st.UpSeconds)</dd>
-                                        <dt>Wi-Fi</dt><dd>ch @st.Channel · @st.Bssid · 끊김 @(st.Disconnects)회 · RSSI @st.Rssi (@Rssi(st.Rssi).text)@(a.LastTag.Length > 0 ? $" · 마지막 태그 {a.LastTag}" : "")</dd>
-                                        <dt>브리지</dt><dd>슬롯 @st.Part · ota <span class="@(st.Ota == "pending" ? "warn-text" : "")" title="@(st.Ota == "pending" ? "재부팅 후 미확정 — 서버 PING 을 받으면 valid 로 확정" : "")">@st.Ota</span> · cfg @st.Cfg@(st.SetupAp ? " (AP)" : "")</dd>
-                                        <dt>프레임</dt><dd>MAIN ↑@a.MainUp / ↓@a.MainDown · 손실 <span class="@(a.SeqLoss > 0 ? "warn-text" : "")">@a.SeqLoss</span>@(a.LastFrame.Length > 0 ? " · 마지막 " : "") <span class="mono">@a.LastFrame</span></dd>
-                                        <dt>시각</dt><dd>@ClockTitle(a)@(a.TimeReplies > 0 ? $" · 서버가 시각 요청에 {a.TimeReplies}회 답함" : "")</dd>
-                                        <dt>주소</dt><dd class="mono">@st.Ip @(st.Mac.Length > 0 ? $"({st.Mac})" : "") ← @a.EndPoint</dd>
-                                        <dt>UART</dt><dd>MAIN rx @st.MainRx / tx @st.MainTx · RFID rx @st.RfidRx · 오류 @st.UartErrors</dd>
-                                        <dt>네트</dt><dd>오프라인 @st.NetOffline · 오류 @st.NetErrors · heap @st.Heap.ToString("N0")</dd>
-                                        <dt>메인보드</dt><dd>@(string.IsNullOrEmpty(st.DspState) ? "지원 안 함 (브리지 0.5.0 미만)" : $"앱 {(st.HasDsp ? st.Dsp : "?")} · 부트로더 {st.DspBoot} · 빌드 {st.DspBuild} · 상태 {st.DspState}{(st.DspState == "nopart" ? " — dspfw 파티션 없음, USB 전체 굽기 필요" : "")}")</dd>
+                                        <dt>브리지 켜진 시간</dt><dd>@Up(st.UpSeconds)</dd>
+                                        <dt>Wi-Fi</dt><dd>신호 @st.Rssi dBm (@RssiLevel.Text(st.Rssi)) · 채널 @st.Channel · AP @st.Bssid · 끊김 @(st.Disconnects)회@(a.LastTag.Length > 0 ? $" · 마지막 RFID 태그 {a.LastTag}" : "")</dd>
+                                        <dt>브리지 펌웨어</dt><dd>실행 슬롯 @st.Part · <span class="@(st.Ota == "pending" ? "warn-text" : "")">@(st.Ota switch { "pending" => "확정 전 — 서버 확인 신호를 받으면 확정, 그 전에 재부팅하면 이전 버전으로 복귀", "valid" => "확정됨", _ => st.Ota })</span></dd>
+                                        <dt>브리지 설정</dt><dd>@(st.Cfg switch { "saved" => "저장됨", "trial" => "변경 확인 중 — 서버 접속에 실패하면 180초 뒤 이전 설정으로 복귀", "default" => "초기값", _ => st.Cfg })@(st.SetupAp ? " · 설정용 Wi-Fi 켜짐" : "")</dd>
+                                        <dt>메인보드 통신</dt><dd>받음 @a.MainUp 건 · 보냄 @a.MainDown 건 · 누락 <span class="@(a.SeqLoss > 0 ? "warn-text" : "")">@a.SeqLoss 건</span>@(a.LastFrame.Length > 0 ? " · 마지막 " : "") <span class="mono">@a.LastFrame</span></dd>
+                                        <dt>브리지 시각</dt><dd>@ClockTitle(a)@(a.TimeReplies > 0 ? $" · 시각 요청 응답 {a.TimeReplies}회" : "")</dd>
+                                        <dt>브리지 주소</dt><dd class="mono">@st.Ip @(st.Mac.Length > 0 ? $"(MAC {st.Mac})" : "") · 보낸 주소 @a.EndPoint</dd>
+                                        <dt>배선(UART)</dt><dd>메인보드 받음 @st.MainRx B / 보냄 @st.MainTx B · RFID 받음 @st.RfidRx B · 오류 @st.UartErrors 회</dd>
+                                        <dt>네트워크</dt><dd>연결 끊긴 동안 못 보냄 @st.NetOffline 건 · 전송 오류 @st.NetErrors 건 · 남은 메모리 @st.Heap.ToString("N0") B</dd>
+                                        <dt>메인보드</dt><dd>@(string.IsNullOrEmpty(st.DspState) ? "원격 배포 미지원 (브리지 0.5.0 미만)" : $"앱 {(st.HasDsp ? st.Dsp : "버전 모름")} · 부트로더 {st.DspBoot} · 빌드 {st.DspBuild} · 상태 {DspStateText(st.DspState)}")</dd>
                                         @if (!string.IsNullOrEmpty(st.DspState))
                                         {
-                                            <dt>보관 패키지</dt><dd class="@(st.PkgNoPart ? "warn-text" : "")">@PkgArchiveText(st)</dd>
+                                            <dt>브리지 보관 원본</dt><dd class="@(st.PkgNoPart ? "warn-text" : "")">@PkgArchiveText(st)</dd>
                                         }
                                     </dl>
                                 }
-                                <pre class="log small">@Pretty(a.StatusRaw)</pre>
+                                <details class="more"><summary>상태 신호 원문 (개발자용)</summary><pre class="log small" tabindex="0">@Pretty(a.StatusRaw)</pre></details>
                             </div>
                         </td></tr>
                     }
@@ -186,7 +186,7 @@ else
             </tbody>
         </table>
     </div>
-    @if (Visible().Count == 0) { <div class="empty">조건에 맞는 호기가 없습니다.</div> }
+    @if (Visible().Count == 0) { <div class="empty">조건에 맞는 호기 없음 — 위 구역·버전 선택이나 검색어 변경</div> }
 }
 
 @code {
@@ -197,7 +197,7 @@ else
     (int agv, string text, bool ok)? result;   // INFO/PING 결과 — 그 호기 상세에서만 보인다
     int pending, busyDsp, onlineN, attnN;
     DateTime lastSeen;   // 가장 최근에 받은 호기 신호
-    bool relDismissed;   // 새 브리지 버전 안내를 이번 화면에서 닫음
+    bool noticeDismissed;   // 안내(새 브리지 버전·빌드 원본 없음)를 이번 화면에서 닫음
     bool Stale => all.Count > 0 && (DateTime.UtcNow - lastSeen).TotalSeconds > Opt.Value.OfflineAfterSec;
     List<AgvState> conflicts = [];
     /// <summary>온라인이면서 시각 동기를 아는 브리지인데 미동기이거나 편차가 임계를 넘은 호기</summary>
@@ -205,26 +205,30 @@ else
     System.Threading.Timer? timer;
     /// <summary>.out·.map 을 보관한 메인보드 버전(앞 8자) — Load 에서 한 번 만들고 행마다 찾는다 (행마다 저장소를 뒤지지 않게)</summary>
     HashSet<string> withOriginals = [];
-    const string NoOriginalTitle = "게이트웨이에 이 메인보드 버전의 .out·.map 이 없습니다 — 패키지(.dsppkg)로 올리세요 (소스를 잃으면 복구할 원본이 없음)";
+    const string NoOriginalTitle = "이 버전의 빌드 원본(.out·.map)이 게이트웨이에 없음 — 소스 분실 시 복구 불가. 패키지(.dsppkg)로 올리면 보관";
     /// <summary>메인보드 앱 버전을 아는데 그 버전의 원본(.out·.map)을 게이트웨이가 갖고 있지 않음</summary>
     /// 브리지가 그 버전의 패키지를 보관 중이면(dsp_pkg 의 ver 가 실행 중인 앱 버전과 같음) 게이트웨이에 항목이 없어도 원본은 있는 것
     bool NoOriginal(AgvState a) => a.Status is { HasDsp: true } s && !s.HasArchivedOriginals && !withOriginals.Contains(DspVersion.Head(s.Dsp));
-    const string PkgNoPartTitle = "브리지에 패키지(dsppkg) 파티션 없음 — USB 로 파티션 표(16MB) 다시 굽기. 그동안 메인보드 OTA 는 거부됩니다 (호기 설정·스테이징 유지)";
+    const string PkgNoPartTitle = "브리지에 패키지 저장 공간(dsppkg 파티션) 없음 — 메인보드 배포 불가. USB 로 파티션 표(16MB) 다시 굽기 필요 (호기 설정·받아 둔 펌웨어 유지)";
     /// <summary>스테이징 열: 버전·job 과 짝 패키지 ID. 패키지 보관을 아는 브리지인데 짝 패키지가 없으면 경고</summary>
     static string StagedText(BridgeStatus? st)
     {
         if (st?.StagedVer is not { Length: > 0 } sv) return st?.DspState is "downloading" ? "받는 중" : "";
-        var t = $"{sv} (job {st.StagedJob})";
-        if (st.StagedPkg is { } p) return t + $" · 패키지 {p}";
-        return st.HasPkgArchive ? t + " · ⚠ 패키지 없음" : t;
+        return $"{sv} · 적용 전" + (st.StagedPkg is null && st.HasPkgArchive ? " · ⚠ 빌드 원본 없음" : "");
     }
     /// <summary>호기 상세의 '보관 패키지' 줄</summary>
     static string PkgArchiveText(BridgeStatus st) =>
-        st.PkgNoPart ? "⚠ 패키지 파티션 없음 — USB 로 파티션 표 다시 굽기 (그동안 메인보드 OTA 거부)"
-        : !st.HasPkgArchive ? "지원 안 함 (브리지 0.9.0 미만 — 원본은 게이트웨이에만 보관)"
-        : st.DspPkgId is not { } id ? "브리지 보관 패키지 없음 (USB 등으로 구운 메인보드이거나 아직 받아 둔 패키지로 굽지 않음)"
-        : $"브리지 보관 패키지 {id} ({st.DspPkgVer}){(st.HasArchivedOriginals ? "" : $" — 실행 중인 앱 {(st.HasDsp ? st.Dsp : "?")} 과 버전이 다름 ⚠")}";
-    bool origDismissed;
+        st.PkgNoPart ? "⚠ 저장 공간(dsppkg 파티션) 없음 — 메인보드 배포 불가, USB 로 파티션 표 다시 굽기 필요"
+        : !st.HasPkgArchive ? "보관 미지원 (브리지 0.9.0 미만) — 게이트웨이에만 보관"
+        : st.DspPkgId is not { } id ? "없음 (USB 로 구웠거나 이 브리지로 배포한 적 없음)"
+        : $"버전 {st.DspPkgVer} · 패키지 ID {id}{(st.HasArchivedOriginals ? "" : $" — ⚠ 실행 중인 앱 {(st.HasDsp ? st.Dsp : "(버전 모름)")} 과 다른 버전")}";
+    static string DspStateText(string s) => s switch
+    {
+        "idle" => "대기", "downloading" => "펌웨어 받는 중", "staged" => "펌웨어 받아 둠 (적용 전)", "programming" => "굽는 중", "nopart" => "⚠ 저장 공간(dspfw 파티션) 없음 — USB 전체 굽기 필요", _ => s,
+    };
+    string MainTitle(AgvState a) => a.Status is not { } st ? ""
+        : st.DspState == "" ? "원격 배포 미지원 (브리지 0.5.0 미만)" : NoOriginal(a) ? NoOriginalTitle
+        : st.HasArchivedOriginals ? $"빌드 원본(.out·.map)을 브리지가 보관 중 — 패키지 ID {st.DspPkgId}" : "";
     /// <summary>원본 없는 메인보드 버전별 온라인 호기 수 (많은 순)</summary>
     List<(string ver, int n)> NoOriginalByVersion() =>
         all.Where(a => On(a) && NoOriginal(a)).GroupBy(a => DspVersion.Head(a.Status!.Dsp))
@@ -270,15 +274,15 @@ else
     {
         if (a.Status is not { } st) return "";
         if (!st.HasClock) return "-";
-        if (!st.ClockSynced || a.ClockSkewMs is null) return "미동기";
+        if (!st.ClockSynced || a.ClockSkewMs is null) return "맞춘 적 없음";
         return BridgeClock.FormatSkew(a.ClockSkewMs.Value);
     }
     string ClockTitle(AgvState a)
     {
         if (a.Status is not { } st) return "";
-        if (!st.HasClock) return "시각 동기를 지원하지 않는 브리지 (0.8.0 미만)";
-        if (!st.ClockSynced) return "브리지 시각이 아직 서버와 맞춰지지 않음";
-        return $"브리지 − 서버 = {BridgeClock.FormatSkew(a.ClockSkewMs ?? 0)} (한 방향 지연 수 ms 포함) · 마지막 동기 {st.TsyncAgeSec}초 전 · 임계 {Opt.Value.ClockSkewWarnMs} ms";
+        if (!st.HasClock) return "시각 맞추기 미지원 (브리지 0.8.0 미만)";
+        if (!st.ClockSynced) return "아직 서버 시각과 맞춘 적 없음";
+        return $"서버와 차이 {BridgeClock.FormatSkew(a.ClockSkewMs ?? 0)} (+ 는 브리지가 빠름, 허용 {Opt.Value.ClockSkewWarnMs} ms) · {st.TsyncAgeSec}초 전 맞춤";
     }
 
     // ───── 원격 진단 (CFG_CMD 를 보내고 응답을 기다린다) ─────
@@ -290,8 +294,8 @@ else
     async Task Scan(int agv)
     {
         // 스캔은 STA 연결 중 중계를 2~3초 느리게 한다 — 정지 확인 뒤에만
-        if (!await JS.ConfirmAsync($"{agv:D2} 호기 AP 스캔\n⚠ AGV 정지 상태에서만 — 2~3초 동안 중계가 느려집니다", "AP 스캔")) return;
-        await Diag(agv, "AP 스캔", "scan");
+        if (!await JS.ConfirmAsync($"{agv:D2} 호기 주변 Wi-Fi 찾기\n⚠ AGV 정지 상태에서만 — 2~3초 통신 지연", "찾기 시작")) return;
+        await Diag(agv, "주변 Wi-Fi", "scan");
     }
 
     async Task Diag(int agv, string title, string cmd)
@@ -303,7 +307,7 @@ else
             if (!r.Ok) { diag = new(agv, title, null, r.Error, null); return; }
             var text = r.Text!.Trim();
             if (cmd == "scan" && ParseScan(text) is { } rows) { diag = new(agv, $"{title} — {rows.Count}개", null, null, rows); return; }
-            diag = new(agv, title, Pretty(text), text.StartsWith("unknown command", StringComparison.Ordinal) ? "이 브리지 펌웨어가 지원하지 않는 명령입니다" : null, null);
+            diag = new(agv, title, Pretty(text), text.StartsWith("unknown command", StringComparison.Ordinal) ? "이 브리지 펌웨어에서 미지원 — 브리지 업데이트 필요" : null, null);
         }
         finally { diagBusy = false; StateHasChanged(); }
     }
@@ -335,21 +339,27 @@ else
     {
         var l = new List<string>();
         if (a.InConflict(Opt.Value.OfflineAfterSec)) l.Add("번호 충돌");
-        if (a.Status?.Ota == "pending") l.Add("OTA 미확정");
-        if (a.Status?.PkgNoPart == true) l.Add("패키지 파티션 없음");
-        if (a.Status?.DspState == "nopart") l.Add("파티션 없음");
-        else if (a.Status is { HasDsp: false } m && !string.IsNullOrEmpty(m.DspState)) l.Add("앱 버전 모름");
-        if (clockBad.Contains(a)) l.Add("시각 편차");
-        if (a.SeqLoss > 0) l.Add($"손실 {a.SeqLoss}");
-        if (a.Status is { Rssi: < 0 } s && s.Rssi < -80) l.Add("RSSI 약함");
+        if (a.Status?.Ota == "pending") l.Add("새 펌웨어 확정 전");
+        if (a.Status?.PkgNoPart == true) l.Add("패키지 저장 공간 없음");
+        if (a.Status?.DspState == "nopart") l.Add("펌웨어 저장 공간 없음");
+        else if (a.Status is { HasDsp: false } m && !string.IsNullOrEmpty(m.DspState)) l.Add("메인보드 버전 모름");
+        if (clockBad.Contains(a)) l.Add("시각 차이");
+        if (a.SeqLoss > 0) l.Add($"통신 누락 {a.SeqLoss}건");
+        if (RssiLevel.Of(a.Status?.Rssi) == RssiGrade.VeryWeak) l.Add("Wi-Fi 매우 약함");
         return l;
     }
 
     /// <summary>점검 배지의 설명 (색이 아니라 글자로 알리고, 조치는 마우스를 올리면)</summary>
     static string IssueHint(string issue) => issue switch
     {
-        "패키지 파티션 없음" => "패키지 파티션 없음 — USB 로 파티션 표 다시 굽기 (호기 설정·스테이징 유지)",
-        "파티션 없음" => "dspfw 파티션 없음 — USB 로 한 번 전체 굽기",
+        "번호 충돌" => "같은 번호를 쓰는 브리지가 둘 — 한쪽 번호(agv) 변경 필요",
+        "새 펌웨어 확정 전" => "브리지 업데이트 직후 — 서버 확인 신호를 받으면 자동 확정. 오래 지속되면 통신 확인 필요",
+        "패키지 저장 공간 없음" => PkgNoPartTitle,
+        "펌웨어 저장 공간 없음" => "브리지에 dspfw 파티션 없음 — USB 로 한 번 전체 굽기 필요",
+        "메인보드 버전 모름" => "메인보드가 버전 응답을 하지 않음 — 앱이 멈췄거나 이전 앱",
+        "시각 차이" => "브리지 시각이 서버와 다름 — 호기 상세의 [브리지 시각 맞추기]",
+        "Wi-Fi 매우 약함" => $"신호 {RssiLevel.VeryWeakRssi} dBm 이하 — AP 위치 확인 필요",
+        _ when issue.StartsWith("통신 누락") => "브리지→서버 구간에서 빠진 통신 건수 — Wi-Fi 상태 확인 필요",
         _ => "",
     };
 
@@ -375,7 +385,10 @@ else
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
-            q = q.Where(a => a.Id.ToString("D2").Contains(s) || (a.EndPoint?.Address.ToString().Contains(s) ?? false)
+            // 숫자만 넣으면 호기 번호로 먼저 찾는다 ("7" 이 IP·버전까지 걸리지 않게). 맞는 번호가 없을 때만 나머지에서
+            if (int.TryParse(s, out var no) && all.Any(a => a.Id == no)) return q.Where(a => a.Id == no).ToList();
+            q = q.Where(a => a.Id.ToString("D2").Contains(s) || (Groups.Get(a.Id)?.Name.Contains(s, StringComparison.OrdinalIgnoreCase) ?? false)
+                          || $"AGV-{a.Id:D2}".Contains(s, StringComparison.OrdinalIgnoreCase) || (a.EndPoint?.Address.ToString().Contains(s) ?? false)
                           || (a.Status?.Fw.Contains(s, StringComparison.OrdinalIgnoreCase) ?? false) || (a.Status?.Dsp.Contains(s, StringComparison.OrdinalIgnoreCase) ?? false)
                           || (a.Status?.Cfg.Contains(s, StringComparison.OrdinalIgnoreCase) ?? false)
                           || (Groups.Get(a.Id)?.Group.Path.Contains(s, StringComparison.OrdinalIgnoreCase) ?? false));
@@ -388,12 +401,11 @@ else
     static string Indent(int level) => level <= 0 ? "" : new string('\u00A0', level * 3) + "└ ";
 
     void Toggle(int id) => sel = sel == id ? null : id;
-    void RowKey(KeyboardEventArgs e, int id) { if (e.Key == "Enter") Toggle(id); }
 
     async Task Forget(AgvState a)
     {
         if (a.Online(Opt.Value.OfflineAfterSec)
-            || !await JS.ConfirmAsync($"{a.Id:D2} 호기 기록 삭제\n마지막 수신 {Ago(a.LastSeen)}\n다시 접속하면 새로 생깁니다", "삭제", danger: true)) return;
+            || !await JS.ConfirmAsync($"{a.Id:D2} 호기를 목록에서 삭제\n마지막 수신: {Ago(a.LastSeen)}\n다시 접속하면 자동으로 목록에 표시", "목록에서 삭제", danger: true)) return;
         Reg.Remove(a.Id);
         sel = null;
         Load();
@@ -402,7 +414,7 @@ else
     void Do(int agv, Func<int, bool> f, string what)
     {
         var ok = f(agv);
-        result = (agv, ok ? $"{what} 전송" : $"{what} 실패 (호기 주소 없음)", ok);
+        result = (agv, ok ? $"{what} 전송 완료" : $"{what} 전송 실패 — 호기 통신 주소 없음", ok);
     }
 
     static string Ago(DateTime utc)
@@ -411,10 +423,9 @@ else
         return s < 60 ? $"{(int)s}초 전" : s < 3600 ? $"{(int)(s / 60)}분 전" : s < 86400 ? $"{(int)(s / 3600)}시간 전" : $"{(int)(s / 86400)}일 전";
     }
     static string Up(long sec) => sec < 3600 ? $"{sec / 60}분" : sec < 86400 ? $"{sec / 3600}시간 {sec % 3600 / 60}분" : $"{sec / 86400}일 {sec % 86400 / 3600}시간";
-    static (string cls, string text) Rssi(int? r) => r is null or 0 ? ("", "") : r >= -60 ? ("", "좋음") : r >= -70 ? ("", "보통") : r >= -80 ? ("warn-text", "약함") : ("bad-text", "매우 약함 — AP 위치 확인");
     static string Pretty(string raw)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return "(heartbeat 없음)";
+        if (string.IsNullOrWhiteSpace(raw)) return "(상태 신호 없음)";
         try { using var d = System.Text.Json.JsonDocument.Parse(raw); return System.Text.Json.JsonSerializer.Serialize(d, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }); }
         catch (System.Text.Json.JsonException) { return raw; }
     }

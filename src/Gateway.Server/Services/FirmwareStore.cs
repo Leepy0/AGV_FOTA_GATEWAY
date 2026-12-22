@@ -59,8 +59,8 @@ public sealed class FirmwareStore
     public const string SlotDspfw = "dspfw", SlotEsp = "esp", SlotOut = "out", SlotMap = "map", SlotPkg = "pkg";
     /// <summary>메인보드 업로드는 패키지만 — .dspfw 만 올리면 이 안내로 거부</summary>
     /// <summary>원본(패키지) 없는 이전 등록 메인보드 펌웨어로 작업을 만들 때 (UI·REST 공통)</summary>
-    public const string NoPackageDeploy = "원본(.out·.map) 패키지가 없는 펌웨어는 배포할 수 없습니다 — 패키지로 다시 올리세요";
-    public const string PackageOnly = "메인보드 펌웨어는 .out·.map 이 든 패키지(.dsppkg)로 올립니다 — dsp_pack.py bundle (AGV_Wifi_Bridge tools)";
+    public const string NoPackageDeploy = "빌드 원본(.out·.map) 없는 펌웨어는 배포 불가 — 같은 버전을 패키지(.dsppkg)로 다시 올리기";
+    public const string PackageOnly = "메인보드 펌웨어는 .out·.map 이 든 패키지(.dsppkg)로만 업로드 가능 — dsp_pack.py bundle (AGV_Wifi_Bridge tools)";
 
     /// <summary>목록이 바뀌면 (등록·삭제) — 화면 갱신용</summary>
     public event Action? Changed;
@@ -137,7 +137,7 @@ public sealed class FirmwareStore
     /// </summary>
     static void Insert(Microsoft.Data.Sqlite.SqliteConnection c, FirmwareEntry e)
     {
-        var f = e.Primary ?? throw new InvalidOperationException("파일이 없습니다");
+        var f = e.Primary ?? throw new InvalidOperationException("파일이 없음");
         GatewayDb.Exec(c, """
             INSERT OR REPLACE INTO firmware(id, kind, version, project, notes, uploaded_at, slot, file_name, size, sha256, pkg_id, link_check)
             VALUES($id, $kind, $ver, $proj, $notes, $up, $slot, $file, $size, $sha, $pkg, $lc)
@@ -168,11 +168,11 @@ public sealed class FirmwareStore
                                               IEnumerable<(string slot, string fileName, Stream data)> files, CancellationToken ct = default)
     {
         var list = files.ToList();
-        if (list.Count == 0) throw new InvalidOperationException("파일이 없습니다");
-        if (list.Count > 1) throw new InvalidOperationException("파일은 하나만 올립니다" + (kind == FirmwareKind.Dsp ? " — 메인보드는 .dsppkg 패키지 하나" : ""));
+        if (list.Count == 0) throw new InvalidOperationException("파일이 없음");
+        if (list.Count > 1) throw new InvalidOperationException("파일은 하나만 업로드 가능" + (kind == FirmwareKind.Dsp ? " — 메인보드는 .dsppkg 패키지 하나" : ""));
         var (_, name, data) = list[0];
         if (kind == FirmwareKind.Dsp && !name.EndsWith(".dsppkg", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException((name.EndsWith(".dspfw", StringComparison.OrdinalIgnoreCase) ? $"{Path.GetFileName(name)}: .dspfw 만으로는 올릴 수 없습니다. " : $"{Path.GetFileName(name)}: ")
+            throw new InvalidOperationException((name.EndsWith(".dspfw", StringComparison.OrdinalIgnoreCase) ? $"{Path.GetFileName(name)}: .dspfw 만으로는 올릴 수 없음. " : $"{Path.GetFileName(name)}: ")
                                                 + PackageOnly);
         var bytes = await ReadAllAsync(data, kind == FirmwareKind.Dsp ? DspPackage.MaxPackageBytes : 64L * 1024 * 1024, ct);
         var e = new FirmwareEntry
@@ -187,7 +187,7 @@ public sealed class FirmwareStore
             var r = DspPackage.Read(bytes, Limits);
             var pkg = r.Package ?? throw new InvalidOperationException($"{Path.GetFileName(name)}: {r.Error}");
             if (string.IsNullOrEmpty(e.Version)) e.Version = pkg.Version;
-            else if (e.Version != pkg.Version) throw new InvalidOperationException($"입력한 버전 {e.Version} 과 패키지 버전 {pkg.Version} 이 다릅니다");
+            else if (e.Version != pkg.Version) throw new InvalidOperationException($"입력한 버전 {e.Version} 과 패키지 버전 {pkg.Version} 이 다름");
             e.PkgId = pkg.PkgId;
             e.LinkCheck = pkg.LinkCheck;
             warnings.AddRange(pkg.Warnings);
@@ -207,17 +207,17 @@ public sealed class FirmwareStore
                 toWrite.Add((fn, d));
             }
             if (bytes.Length > DspPkgRef.MaxBytes)
-                warnings.Add($"패키지가 {bytes.Length:N0}B — 브리지 보관 한도 {DspPkgRef.MaxBytes:N0}B 를 넘어 배포할 수 없습니다 (.out·.map 을 줄여 다시 만드세요)");
+                warnings.Add($"패키지가 {bytes.Length:N0}B — 브리지 보관 한도 {DspPkgRef.MaxBytes:N0}B 를 넘어 배포할 수 없음 (.out·.map 을 줄여 다시 만들기)");
             if (FindPackage(pkg.PkgId) is { } same)
-                warnings.Add($"같은 패키지(ID {pkg.PkgId})가 이미 등록되어 있습니다 — v{same.Version}, {same.UploadedAt.ToLocalTime():yyyy-MM-dd HH:mm} 업로드. 내용이 같으니 하나만 남기세요");
+                warnings.Add($"같은 패키지(ID {pkg.PkgId})가 이미 등록되어 있음 — v{same.Version}, {same.UploadedAt.ToLocalTime():yyyy-MM-dd HH:mm} 업로드. 내용 같음, 하나만 남기기");
         }
         else
         {
-            var info = EspAppImage.Parse(bytes) ?? throw new InvalidOperationException($"{name}: ESP-IDF 앱 이미지가 아닙니다 (build/agv_wifi_bridge.bin 을 올리세요. bootloader·partition-table·merged 이미지는 불가)");
+            var info = EspAppImage.Parse(bytes) ?? throw new InvalidOperationException($"{name}: ESP-IDF 앱 이미지가 아님 (build/agv_wifi_bridge.bin 을 올리기. bootloader·partition-table·merged 이미지는 불가)");
             if (!string.Equals(info.Project, EspAppImage.BridgeProject, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"{name}: 프로젝트가 '{info.Project}' 입니다 — '{EspAppImage.BridgeProject}' 빌드만 올릴 수 있습니다");
+                throw new InvalidOperationException($"{name}: 프로젝트가 '{info.Project}' — '{EspAppImage.BridgeProject}' 빌드만 올릴 수 있음");
             if (string.IsNullOrEmpty(e.Version)) e.Version = info.Version;
-            else if (e.Version != info.Version) throw new InvalidOperationException($"입력한 버전 {e.Version} 과 이미지 버전 {info.Version} 이 다릅니다");
+            else if (e.Version != info.Version) throw new InvalidOperationException($"입력한 버전 {e.Version} 과 이미지 버전 {info.Version} 이 다름");
             if (string.IsNullOrEmpty(e.Notes)) e.Notes = $"빌드 {info.BuildDate}, IDF {info.IdfVersion}";
             var outName = SafeName(Path.GetFileName(name));
             // 한글 등으로 이름이 거의 사라지면 종류·버전으로 이름을 만든다
@@ -225,7 +225,7 @@ public sealed class FirmwareStore
             e.Files.Add(new FirmwareFile { Slot = SlotEsp, FileName = outName, Size = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)) });
             toWrite.Add((outName, bytes));
         }
-        if (string.IsNullOrEmpty(e.Version)) throw new InvalidOperationException("버전을 알 수 없습니다");
+        if (string.IsNullOrEmpty(e.Version)) throw new InvalidOperationException("버전을 알 수 없음");
         if (string.IsNullOrEmpty(e.Project)) e.Project = kind == FirmwareKind.Dsp ? "agv-dsp" : EspAppImage.BridgeProject;
 
         var dir = Path.Combine(_root, e.Id);
@@ -265,7 +265,7 @@ public sealed class FirmwareStore
         int n;
         while ((n = await s.ReadAsync(buf, ct)) > 0)
         {
-            if (ms.Length + n > max) throw new InvalidOperationException($"파일이 {DspPackage.Size(max)} 를 넘습니다");
+            if (ms.Length + n > max) throw new InvalidOperationException($"파일이 {DspPackage.Size(max)} 를 넘음");
             ms.Write(buf, 0, n);
         }
         return ms.ToArray();

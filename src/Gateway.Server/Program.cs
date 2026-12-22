@@ -65,6 +65,7 @@ builder.Services.AddSingleton(sp => new BridgeReleaseService(sp.GetRequiredServi
     sp.GetRequiredService<ILogger<BridgeReleaseService>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BridgeReleaseService>());
 builder.Services.AddSingleton<TraceLog>();
+builder.Services.AddScoped<JobDraft>();
 builder.Services.AddSingleton<AgvPositionStore>();
 builder.Services.AddHttpClient<AcsRestPublisher>();
 builder.Services.AddSingleton<AcsPositionPushService>();
@@ -130,22 +131,22 @@ api.MapPost("/agvs/{agv:int}/time", (int agv, BridgeUdpService link, AgvRegistry
 {
     // 서버 시각을 브리지에 보낸다 (브리지 0.8.0+)
     if (agv is < 1 or > 99) return Results.BadRequest("호기 번호는 1~99");
-    if (reg.Get(agv)?.Status is not { } st) return Results.NotFound("호기 endpoint 없음");
-    if (!st.HasClock) return Results.BadRequest("이 브리지는 시각 동기를 지원하지 않습니다 (0.8.0 이상 필요)");
-    return link.SendTime(agv) ? Results.Ok() : Results.NotFound("보내지 못했습니다");
+    if (reg.Get(agv)?.Status is not { } st) return Results.NotFound("호기 통신 주소 없음");
+    if (!st.HasClock) return Results.BadRequest("이 브리지는 시각 동기를 지원하지 않음 (0.8.0 이상 필요)");
+    return link.SendTime(agv) ? Results.Ok() : Results.NotFound("보내지 못함");
 });
 api.MapGet("/firmware", (FirmwareStore fw) => fw.List());
 api.MapPost("/firmware", async (HttpRequest req, FirmwareStore fw) =>
 {
     // multipart: kind=dsp|esp, version, project, notes, 파일 하나 (dsp: 패키지 .dsppkg — .dspfw 단독은 400, esp: agv_wifi_bridge.bin)
-    if (!req.HasFormContentType) return Results.BadRequest("multipart/form-data 로 보내세요 (kind, version, notes, 파일)");
+    if (!req.HasFormContentType) return Results.BadRequest("multipart/form-data 로 전송 필요 (kind, version, notes, 파일)");
     IFormCollection form;
     try { form = await req.ReadFormAsync(); }
-    catch (Exception ex) when (ex is InvalidDataException or IOException) { return Results.BadRequest("폼을 읽지 못했습니다: " + ex.Message); }
+    catch (Exception ex) when (ex is InvalidDataException or IOException) { return Results.BadRequest("폼을 읽지 못함: " + ex.Message); }
     var kindText = form["kind"].ToString().Trim();
     if (kindText.Length > 0 && !kindText.Equals("dsp", StringComparison.OrdinalIgnoreCase) && !kindText.Equals("esp", StringComparison.OrdinalIgnoreCase))
         return Results.BadRequest("kind 는 dsp 또는 esp");
-    if (form.Files.Count == 0) return Results.BadRequest("파일이 없습니다");
+    if (form.Files.Count == 0) return Results.BadRequest("파일이 없음");
     var kind = kindText.Equals("esp", StringComparison.OrdinalIgnoreCase) ? FirmwareKind.Esp : FirmwareKind.Dsp;
     var files = form.Files.Select(f => (f.Name, f.FileName, f.OpenReadStream())).ToList();
     try
@@ -162,7 +163,7 @@ api.MapDelete("/firmware/{id}", (string id, JobService jobs) =>
     // 끝나지 않은 작업(대기·실행 중·적용 대기)이 쓰는 펌웨어는 지우지 않는다 — 화면과 같은 원자적 경로 (확인·삭제 사이에 작업이 생기지 않음)
     if (jobs.DeleteFirmwareIfUnused(id, out var inUse)) return Results.Ok();
     return inUse.Count > 0
-        ? Results.Conflict($"작업 {string.Join(", ", inUse.Select(j => $"'{j.Name}'"))} 이(가) 이 펌웨어를 사용 중입니다 — 작업을 먼저 취소하세요")
+        ? Results.Conflict($"작업 {string.Join(", ", inUse.Select(j => $"'{j.Name}'"))} 이(가) 이 펌웨어를 사용 중 — 작업을 먼저 취소")
         : Results.NotFound("펌웨어 없음");
 });
 api.MapGet("/jobs", (JobService jobs) => jobs.List());
@@ -171,7 +172,7 @@ api.MapPost("/jobs", (JobCreateRequest? r, JobService jobs) =>
 {
     // 오프셋 없는 시각은 서버 지역 시각. applyMode: Approve(기본, 메인보드 스테이징 후 승인하면 적용) | Immediate(바로 적용).
     // recover: 메인보드 복구 적용 (앱이 응답하지 않는 호기용 — 부트로더가 바로 안 잡히면 최대 60초 전원 재투입 대기, AGV 정지 필수)
-    if (r is null) return Results.BadRequest("본문(JSON)이 없습니다");
+    if (r is null) return Results.BadRequest("본문(JSON)이 없음");
     if (JobApi.Check(r, out var mode) is { } bad) return Results.BadRequest(bad);
     try { return Results.Ok(jobs.Create(r.Name ?? "", r.FirmwareId!, r.Targets, r.ScheduledAt?.ToUniversalTime(), r.StopOnFailure ?? true, mode, r.NotAfter?.ToUniversalTime(), r.Recover ?? false)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(ex.Message); }
@@ -189,28 +190,28 @@ api.MapDelete("/jobs/{id}", (string id, JobService jobs) =>
 api.MapPost("/agvs/{agv:int}/send", (int agv, SendRequest r, BridgeUdpService link, AgvRegistry reg) =>
 {
     if (ApiGuard.ManualSendRefusal(agv, reg.Get(agv), opt.OfflineAfterSec) is { } no) return no;
-    if (string.IsNullOrEmpty(r.Data)) return Results.BadRequest("data 가 비어 있습니다");
+    if (string.IsNullOrEmpty(r.Data)) return Results.BadRequest("data 가 비어 있음");
     var frame = AgvFrame.ParseData(r.Data);
-    if (frame.Length > AgvFrame.BridgeFrameMax) return Results.BadRequest($"프레임이 {AgvFrame.BridgeFrameMax}바이트를 넘습니다 ({frame.Length})");
+    if (frame.Length > AgvFrame.BridgeFrameMax) return Results.BadRequest($"프레임이 {AgvFrame.BridgeFrameMax}바이트를 넘음 ({frame.Length})");
     if (ApiGuard.IsBlockedManualFrame(frame)) return Results.BadRequest(ApiGuard.BlockedManualFrameMessage);
-    return link.SendMainDown(agv, frame) ? Results.Ok() : Results.NotFound("호기 endpoint 없음");
+    return link.SendMainDown(agv, frame) ? Results.Ok() : Results.NotFound("호기 통신 주소 없음");
 });
 api.MapPost("/agvs/{agv:int}/info", (int agv, BridgeUdpService link) =>
     agv is < 1 or > 99 ? Results.BadRequest("호기 번호는 1~99")
-    : link.SendInfoRequest(agv) ? Results.Ok() : Results.NotFound("호기 endpoint 없음"));
+    : link.SendInfoRequest(agv) ? Results.Ok() : Results.NotFound("호기 통신 주소 없음"));
 api.MapPost("/agvs/{agv:int}/cfg", (int agv, SendRequest r, BridgeUdpService link, AgvRegistry reg) =>
 {
     if (ApiGuard.ManualSendRefusal(agv, reg.Get(agv), opt.OfflineAfterSec) is { } no) return no;
-    if (string.IsNullOrWhiteSpace(r.Data)) return Results.BadRequest("data 가 비어 있습니다");
+    if (string.IsNullOrWhiteSpace(r.Data)) return Results.BadRequest("data 가 비어 있음");
     var cmd = r.Data.Trim();
     if (ApiGuard.CfgCommandProblem(cmd) is { } tooLong) return Results.BadRequest(tooLong);
-    return link.SendCfg(agv, cmd) ? Results.Ok() : Results.NotFound("호기 endpoint 없음");
+    return link.SendCfg(agv, cmd) ? Results.Ok() : Results.NotFound("호기 통신 주소 없음");
 });
 // 명령을 보내고 브리지의 응답 글을 돌려받는다 (최대 20초 — scan 2~3초, nettest 수 초). 원격 진단·스크립트용
 api.MapPost("/agvs/{agv:int}/cfg/wait", async (int agv, SendRequest r, ICfgChannel ch, AgvRegistry reg) =>
 {
     if (ApiGuard.ManualSendRefusal(agv, reg.Get(agv), opt.OfflineAfterSec) is { } no) return no;
-    if (string.IsNullOrWhiteSpace(r.Data)) return Results.BadRequest("data 가 비어 있습니다");
+    if (string.IsNullOrWhiteSpace(r.Data)) return Results.BadRequest("data 가 비어 있음");
     var cmd = r.Data.Trim();
     if (ApiGuard.CfgCommandProblem(cmd) is { } tooLong) return Results.BadRequest(tooLong);
     var reply = await ch.RequestCfgAsync(agv, cmd, TimeSpan.FromSeconds(20));
@@ -253,9 +254,10 @@ api.MapPost("/cfg/collect", async (CfgCollectRequest? r, CfgStore s, AgvRegistry
 });
 api.MapPut("/cfg/baseline", (Dictionary<string, string>? values, CfgStore s) =>
 {
-    if (values is null) return Results.BadRequest("본문(JSON 객체)이 없습니다");
+    if (values is null) return Results.BadRequest("본문(JSON 객체)이 없음");
     var bad = values.Keys.FirstOrDefault(k => !Gateway.Core.Bridge.CfgSnapshot.FleetKeys.Contains(k));
     if (bad is not null) return Results.BadRequest($"기준값으로 둘 수 없는 항목: {bad} (호기마다 다른 agv·ip·pass 는 제외)");
+    if (values.Where(kv => kv.Value.Length > 0).Select(kv => Gateway.Core.Bridge.CfgValue.Problem(kv.Key, kv.Value)).FirstOrDefault(p => p is not null) is { } problem) return Results.BadRequest(problem);
     s.SetBaseline(values);
     return Results.Ok(s.Baseline());
 });
@@ -265,7 +267,7 @@ api.MapGet("/cfg/{agv:int}/restore", (int agv, CfgStore s) =>
 api.MapGet("/cfg/bulk", (CfgBulkService b) => b.Current is { } r ? Results.Ok(BulkApi.View(r)) : Results.NotFound());
 api.MapPost("/cfg/bulk", (BulkRequest? r, CfgBulkService b) =>
 {
-    if (r?.Changes is null || r.Agvs is null) return Results.BadRequest("agvs, changes 가 필요합니다");
+    if (r?.Changes is null || r.Agvs is null) return Results.BadRequest("agvs, changes 가 필요함");
     var changes = r.Changes.Select(c => new BulkChange(c.Key ?? "", c.Value ?? "")).ToList();
     try { return Results.Ok(BulkApi.View(b.Start(r.Agvs, changes, r.BatchSize ?? 5))); }
     catch (InvalidOperationException ex) { return Results.BadRequest(ex.Message); }
@@ -388,8 +390,8 @@ static class JobApi
     internal static string? Check(JobCreateRequest r, out ApplyMode mode)
     {
         mode = ApplyMode.Approve;
-        if (string.IsNullOrWhiteSpace(r.FirmwareId)) return "firmwareId 가 비어 있습니다 (GET /api/firmware 의 id)";
-        if (r.Targets is null || r.Targets.Count == 0 || r.Targets.Any(t => t is < 1 or > 99)) return "대상 호기(1~99)를 하나 이상 targets 에 넣으세요";
+        if (string.IsNullOrWhiteSpace(r.FirmwareId)) return "firmwareId 가 비어 있음 (GET /api/firmware 의 id)";
+        if (r.Targets is null || r.Targets.Count == 0 || r.Targets.Any(t => t is < 1 or > 99)) return "대상 호기(1~99)를 하나 이상 targets 에 입력 필요";
         if (!string.IsNullOrWhiteSpace(r.ApplyMode))
         {
             var t = r.ApplyMode.Trim();
@@ -399,8 +401,8 @@ static class JobApi
         if (r.NotAfter is { } na)
         {
             var u = na.ToUniversalTime();
-            if (u <= DateTime.UtcNow) return "notAfter(마감 시각)가 이미 지났습니다";
-            if (r.ScheduledAt is { } sa && u <= sa.ToUniversalTime()) return "notAfter(마감 시각)는 scheduledAt(예약 시각)보다 뒤여야 합니다";
+            if (u <= DateTime.UtcNow) return "notAfter(마감 시각)가 이미 지남";
+            if (r.ScheduledAt is { } sa && u <= sa.ToUniversalTime()) return "notAfter(마감 시각)는 scheduledAt(예약 시각)보다 뒤여야 함";
         }
         return null;
     }
@@ -409,7 +411,7 @@ static class JobApi
 /// <summary>/api 공통 검사 — 다른 출처의 변경 요청 거부(CSRF), 오류를 짧은 사유로, 수동 전송 거부 조건</summary>
 static class ApiGuard
 {
-    internal const string BlockedManualFrameMessage = "업데이트 진입(F)·응답(R) 프레임은 수동 전송할 수 없습니다 — 배포 작업을 쓰세요";
+    internal const string BlockedManualFrameMessage = "업데이트 진입(F)·응답(R) 프레임은 수동 전송할 수 없음 — 배포 작업 사용";
 
     /// <summary>
     /// 수동 전송(REST·통신 로그 화면)으로 보내면 안 되는 프레임인지 — 종류 F(메인보드 업데이트 진입·전송)·R(응답).
@@ -435,7 +437,7 @@ static class ApiGuard
         if (!(HttpMethods.IsPost(r.Method) || HttpMethods.IsPut(r.Method) || HttpMethods.IsDelete(r.Method) || HttpMethods.IsPatch(r.Method))) return false;
         if (string.Equals(r.Headers["Sec-Fetch-Site"].ToString(), "cross-site", StringComparison.OrdinalIgnoreCase))
         {
-            why = "다른 사이트의 페이지에서 보낸 요청은 받지 않습니다";
+            why = "다른 사이트의 페이지에서 보낸 요청은 받지 않음";
             return true;
         }
         var origin = r.Headers.Origin.ToString();
@@ -445,7 +447,7 @@ static class ApiGuard
             || !string.Equals(o.Host, r.Host.Host, StringComparison.OrdinalIgnoreCase)
             || o.Port != (r.Host.Port ?? (string.Equals(r.Scheme, "https", StringComparison.OrdinalIgnoreCase) ? 443 : 80)))
         {
-            why = $"다른 출처({origin})에서 보낸 요청은 받지 않습니다";
+            why = $"다른 출처({origin})에서 보낸 요청은 받지 않음";
             return true;
         }
         return false;
@@ -455,7 +457,7 @@ static class ApiGuard
     internal static string? CfgCommandProblem(string cmd)
     {
         var n = System.Text.Encoding.UTF8.GetByteCount(cmd);
-        return n > BridgePacket.PayloadMax ? $"명령이 {BridgePacket.PayloadMax}바이트를 넘습니다 ({n}바이트)" : null;
+        return n > BridgePacket.PayloadMax ? $"명령이 {BridgePacket.PayloadMax}바이트를 넘음 ({n}바이트)" : null;
     }
 
     internal static async Task Middleware(HttpContext ctx, RequestDelegate next)
@@ -491,7 +493,7 @@ static class ApiGuard
     {
         if (agv is < 1 or > 99) return Results.BadRequest("호기 번호는 1~99");
         if (a is not null && a.InConflict(offlineAfterSec))
-            return Results.Conflict($"{agv:D2} 호기 번호를 쓰는 장치가 둘입니다 ({a.EndPoint} / {a.ConflictEndPoint}) — 충돌이 풀릴 때까지 수동 전송을 받지 않습니다");
+            return Results.Conflict($"{agv:D2} 호기 번호를 쓰는 장치가 둘 ({a.EndPoint} / {a.ConflictEndPoint}) — 충돌이 풀릴 때까지 수동 전송을 받지 않음");
         return null;
     }
 }

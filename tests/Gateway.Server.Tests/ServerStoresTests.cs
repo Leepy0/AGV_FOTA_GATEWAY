@@ -313,7 +313,7 @@ public class CfgBulkServiceTests
     [InlineData("agv", "9", 3, 5, "일괄로 바꿀 수 없는")]
     [InlineData("hb_ms", "", 3, 5, "비었거나")]
     [InlineData("hb_ms", "5\n00", 3, 5, "비었거나")]
-    [InlineData("hb_ms", "500", 0, 5, "대상 호기가 없습니다")]
+    [InlineData("hb_ms", "500", 0, 5, "대상 호기가 없음")]
     [InlineData("hb_ms", "500", 3, 0, "1~50")]
     [InlineData("hb_ms", "500", 3, 51, "1~50")]
     public void Input_check(string key, string value, int targets, int batch, string? problem)
@@ -326,7 +326,7 @@ public class CfgBulkServiceTests
     public void Check_rejects_duplicate_keys_empty_changes_and_bad_agv_numbers()
     {
         Assert.Contains("두 번", CfgBulkService.Check([new BulkChange("hb_ms", "1"), new BulkChange("hb_ms", "2")], [1], 5));
-        Assert.Contains("바꿀 항목이 없습니다", CfgBulkService.Check([], [1], 5));
+        Assert.Contains("바꿀 항목이 없음", CfgBulkService.Check([], [1], 5));
         Assert.Contains("1~99", CfgBulkService.Check([new BulkChange("hb_ms", "1")], [100], 5));
     }
 
@@ -461,7 +461,7 @@ public class BridgeReleaseServiceTests
 
         var other = EspAppImage.Build("0.7.0", "other_project");
         (svc, fw, _) = Make(r => r.RequestUri!.AbsolutePath.EndsWith("bridge.json") ? Ok(Manifest(other)) : Bytes(other));
-        Assert.Contains("브리지 이미지가 아닙니다", (await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ImportLatestAsync())).Message);
+        Assert.Contains("브리지 이미지가 아님", (await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ImportLatestAsync())).Message);
 
         var wrongVer = EspAppImage.Build("0.6.9", "agv_wifi_bridge");
         (svc, fw, _) = Make(r => r.RequestUri!.AbsolutePath.EndsWith("bridge.json") ? Ok(Manifest(wrongVer, "0.7.0")) : Bytes(wrongVer));
@@ -483,7 +483,7 @@ public class BridgeReleaseServiceTests
 
         var (junk, _, _) = Make(_ => Ok("not json"));
         Assert.Null(await junk.CheckAsync());
-        Assert.Contains("읽을 수 없습니다", junk.Error);
+        Assert.Contains("읽을 수 없음", junk.Error);
     }
 
     [Fact]

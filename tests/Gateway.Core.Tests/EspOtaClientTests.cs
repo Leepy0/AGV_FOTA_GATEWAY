@@ -141,7 +141,7 @@ public class EspOtaClientTests
     }
 
     [Theory]
-    [InlineData("mainboard_staging", "스테이징")]
+    [InlineData("mainboard_staging", "메인보드 펌웨어를 받는 중")]
     [InlineData("mainboard_programming", "메인보드를 굽는 중")]
     [InlineData("url_host", "PublicBaseUrl")]
     [InlineData("no_mem", "메모리")]

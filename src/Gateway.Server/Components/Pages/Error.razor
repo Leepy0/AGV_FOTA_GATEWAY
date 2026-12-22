@@ -3,11 +3,11 @@
 
 <PageTitle>오류 · AGV FOTA</PageTitle>
 
-<h1>요청을 처리하는 중 오류가 났습니다</h1>
-<p><a href="">호기 현황으로</a> <span class="muted small">· 자세한 내용은 data\logs</span></p>
+<h1>요청 처리 오류</h1>
+<p><a href="">호기 현황으로 이동</a> <span class="muted small">· 오류 내용은 서버 로그(data\logs)에 기록</span></p>
 @if (ShowRequestId)
 {
-    <p class="small muted">Request ID: <code>@RequestId</code></p>
+    <p class="small muted">오류 확인 번호: <code>@RequestId</code></p>
 }
 
 @code {

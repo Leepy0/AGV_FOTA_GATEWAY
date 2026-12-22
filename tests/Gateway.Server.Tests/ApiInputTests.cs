@@ -44,7 +44,7 @@ public class ApiInputTests
     [Fact]
     public void Bad_not_after_is_400()
     {
-        Assert.Contains("지났", JobApi.Check(Req(notAfter: DateTime.Now.AddMinutes(-1)), out _));
+        Assert.Contains("이미 지남", JobApi.Check(Req(notAfter: DateTime.Now.AddMinutes(-1)), out _));
         Assert.Contains("scheduledAt", JobApi.Check(Req(at: DateTime.Now.AddHours(2), notAfter: DateTime.Now.AddHours(1)), out _));
     }
 

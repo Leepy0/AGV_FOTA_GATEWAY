@@ -6,6 +6,7 @@ public sealed class TraceLog
     readonly LinkedList<string> _lines = new();
     const int Max = 300;
     int _pending;
+    long _total;   // 지금까지 쌓은 줄 수 — 화면마다 '여기부터 보기' 위치로 쓴다
     public event Action? Changed;
 
     public TraceLog(BridgeUdpService bridge) => bridge.Trace += Add;
@@ -15,6 +16,7 @@ public sealed class TraceLog
         lock (_lines)
         {
             _lines.AddLast($"{DateTime.Now:HH:mm:ss.fff} {line}");
+            _total++;
             if (_lines.Count > Max) _lines.RemoveFirst();
         }
         if (Interlocked.Exchange(ref _pending, 1) == 0)
@@ -25,7 +27,8 @@ public sealed class TraceLog
             });
     }
 
-    public void Clear() { lock (_lines) _lines.Clear(); }
+    public long Total { get { lock (_lines) return _total; } }
 
-    public string[] Snapshot() { lock (_lines) return _lines.Reverse().ToArray(); }
+    /// <summary>최신 줄부터. after 를 주면 그 뒤에 쌓인 줄만 (한 화면에서 비워도 서버 로그와 다른 사람의 화면은 그대로)</summary>
+    public string[] Snapshot(long after = 0) { lock (_lines) return _lines.Reverse().Take((int)Math.Clamp(_total - after, 0, Max)).ToArray(); }
 }

@@ -202,7 +202,7 @@ public class FirmwareStoreTests : IDisposable
         var (a, w1) = await st.AddCheckedAsync(FirmwareKind.Dsp, "", "", "", [("pkg", "a.dsppkg", new MemoryStream(skipped))]);
         Assert.Equal("skipped", a.LinkCheck);
         Assert.True(a.HasOriginals);
-        Assert.Contains(w1, w => w.Contains("건너뛰"));
+        Assert.Contains(w1, w => w.Contains("건너뜀"));
         var (b, w2) = await st.AddCheckedAsync(FirmwareKind.Dsp, "", "", "", [("pkg", "b.dsppkg", new MemoryStream(skipped))]);
         Assert.Equal(a.PkgId, b.PkgId);
         Assert.Contains(w2, w => w.Contains($"같은 패키지(ID {a.PkgId})"));
@@ -217,7 +217,7 @@ public class FirmwareStoreTests : IDisposable
         Assert.Contains("패키지 버전 2.0.0", ex.Message);
         var noMap = DspPackageBuilder.Zip([("manifest.json", "{}"u8.ToArray())]);
         ex = await Assert.ThrowsAsync<InvalidOperationException>(() => AddPkg(st, noMap, "x.dsppkg"));
-        Assert.Contains("x.dsppkg: 패키지에 .dspfw 이 없습니다", ex.Message);
+        Assert.Contains("x.dsppkg: 패키지에 .dspfw 이 없음", ex.Message);
         Assert.Empty(st.List());
         Assert.Equal("", FwDirs());
     }

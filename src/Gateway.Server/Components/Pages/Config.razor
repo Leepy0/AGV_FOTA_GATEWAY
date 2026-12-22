@@ -8,22 +8,24 @@
 
 <PageTitle>호기 설정 · AGV FOTA</PageTitle>
 <h1>호기 설정</h1>
-<p class="muted">기준값과 다른 항목은 <b class="bad-text">붉게</b> 표시 · @(Opt.Value.CfgCollectIntervalMin > 0 ? $"{Opt.Value.CfgCollectIntervalMin}분마다" : "수동으로만") 수집</p>
+<p class="muted">브리지에 저장된 네트워크·통신 설정 비교와 변경 · 설정 읽는 시점: @(Opt.Value.CfgCollectIntervalMin > 0 ? $"접속·재부팅 직후, 이후 {Opt.Value.CfgCollectIntervalMin}분마다" : "접속·재부팅 직후")</p>
 
 <section class="card">
-    <h2>기준값</h2>
+    <h2>공통 기준값 <span class="muted small">모든 호기가 같아야 하는 설정</span></h2>
+    <p class="help">아래 표에서 기준값과 다른 호기를 찾는 데 사용 · 저장해도 호기 설정은 바뀌지 않음 (변경은 맨 아래 [여러 호기 설정 한꺼번에 변경]) · 빈칸은 비교 안 함</p>
     <div class="m3-groups">
     @foreach (var g in BaseGroups())
     {
         <div class="m3-group">
             <div class="m3-group-title">@g.Title</div>
             <div class="m3-fields">
-                @foreach (var f in g.Fields)
+                @foreach (var k in g.Keys)
                 {
-                    var k = f.Key;
-                    <div class="m3-field">
-                        <input id="bl-@k" type="text" placeholder=" " inputmode="@(IsNum(k) ? "numeric" : "text")" value="@Bl(k)" @onchange="e => bl[k] = e.Value?.ToString() ?? string.Empty" />
-                        <label for="bl-@k">@f.Label</label>
+                    var problem = Bl(k).Trim().Length == 0 ? null : CfgValue.Problem(k, Bl(k));
+                    <div class="m3-field @(problem is null ? "" : "bad")">
+                        <input id="bl-@k" type="text" placeholder=" " inputmode="@(IsNum(k) ? "numeric" : "text")" value="@Bl(k)" @onchange="e => SetBl(k, e.Value?.ToString() ?? string.Empty)" aria-invalid="@(problem is null ? "false" : "true")" aria-describedby="bl-@(k)-h" />
+                        <label for="bl-@k">@CfgValue.Name(k)</label>
+                        <span class="help" id="bl-@(k)-h">@(problem is null ? CfgValue.Hint(k) : "형식 오류 — " + CfgValue.Hint(k))</span>
                     </div>
                 }
             </div>
@@ -31,32 +33,35 @@
     }
     </div>
     <div class="m3-actions">
-        <button class="m3-filled" @onclick="SaveBaseline">저장</button>
-        <button class="m3-tonal" @onclick="FromFleet" title="수집된 사본의 항목별 최빈값으로 채웁니다">수집된 값으로 채우기</button>
-        <button class="m3-text" @onclick="ClearBaseline">비우기</button>
-        @if (baseMsg is not null) { <span class="msg" role="status">@baseMsg</span> }
+        <button class="m3-filled" @onclick="SaveBaseline">기준값 저장</button>
+        <button class="m3-tonal" @onclick="FromFleet" disabled="@(rows.Count == 0)" aria-describedby="fill-h">호기 @rows.Count 대의 현재 설정으로 입력칸 채우기</button>
+        <button class="m3-text" @onclick="ClearBaseline" disabled="@(Cfg.Baseline().Count == 0 && bl.Count == 0)">기준값 모두 삭제</button>
+        @if (blDirty) { <span class="warn-text" role="status">저장 안 된 변경 있음</span> }
+        @if (baseMsg is not null) { <span class="msg @(baseErr ? "err" : "")" role="status">@baseMsg</span> }
+        <span class="help" id="fill-h">입력칸 채우기: 호기에서 읽은 설정 중 항목마다 가장 많은 호기가 쓰는 값을 입력칸에 넣음 · [기준값 저장]을 눌러야 저장</span>
     </div>
 </section>
 
 <section class="card">
-    <h2>수집된 설정 <span class="muted small">@rows.Count 대 · 기준과 다른 호기 @driftCount 대</span></h2>
+    <h2>호기별 현재 설정 <span class="muted small">@rows.Count 대 · 기준값과 다른 호기 @driftCount 대</span></h2>
+    <p class="help">기준값과 다른 항목은 <b class="bad-text">≠ 붉은 글자</b> · 호기 번호를 누르면 교체 보드용 복원 명령</p>
     <div class="row-buttons">
-        <button class="primary" @onclick="CollectOnline" disabled="@collecting">@(collecting ? "읽는 중…" : "온라인 호기 지금 읽기")</button>
-        <label class="small"><input type="checkbox" @bind="onlyDrift" /> 기준과 다른 호기만</label>
-        <button @onclick="SelectOnline">온라인 전체 선택</button>
-        <button @onclick="SelectDrift">기준과 다른 호기 선택</button>
+        <button class="primary" @onclick="CollectOnline" disabled="@collecting">@(collecting ? "읽는 중…" : "온라인 호기 설정 다시 읽기")</button>
+        <label class="small"><input type="checkbox" @bind="onlyDrift" /> 기준값과 다른 호기만 표시</label>
+        <button @onclick="SelectOnline">온라인 호기 모두 선택</button>
+        <button @onclick="SelectDrift">기준값과 다른 호기 선택</button>
         <button @onclick="() => sel.Clear()">선택 해제</button>
         <span class="muted small">@sel.Count 대 선택</span>
-        @if (collectMsg is not null) { <span class="msg @(collectErr ? "err" : "")" role="status">@collectMsg</span> }
+        @if (collectMsg is not null) { <span class="msg @(collectErr ? "err" : collectWarn ? "warn" : "")" role="status">@collectMsg</span> }
     </div>
-    @if (rows.Count == 0) { <div class="empty">수집된 설정 없음 — 브리지 0.6.0 이상이 온라인이면 자동 수집</div> }
+    @if (rows.Count == 0) { <div class="empty">읽은 설정 없음 — 브리지 펌웨어 0.6.0 이상인 호기가 접속하면 자동으로 읽음</div> }
     else
     {
-        <div class="table-wrap"><table class="grid clickable">
+        <div class="table-wrap" tabindex="0" role="group" aria-label="호기별 현재 설정"><table class="grid clickable">
             <thead><tr>
-                <th></th><th>호기</th><th>fw</th><th>상태</th><th>읽은 시각</th><th>ip</th>
-                @foreach (var k in CfgSnapshot.FleetKeys) { <th>@k</th> }
-                <th>pw 길이</th>
+                <th><span class="sr-only">선택</span></th><th>호기</th><th>브리지 펌웨어</th><th>설정 상태</th><th>읽은 시각</th><th title="ip">호기 IP</th>
+                @foreach (var k in CfgSnapshot.FleetKeys) { <th title="@k">@CfgValue.Name(k)</th> }
+                <th title="비밀번호는 읽을 수 없어 글자 수만 표시">비밀번호 글자 수</th>
             </tr></thead>
             <tbody>
                 @foreach (var r in Visible())
@@ -65,15 +70,15 @@
                     var on = Reg.Get(r.Agv)?.Online(Opt.Value.OfflineAfterSec) ?? false;
                     <tr class="@(on ? "" : "off") @(open == r.Agv ? "sel" : "")" @onclick="() => open = open == r.Agv ? null : r.Agv">
                         <td @onclick:stopPropagation><input type="checkbox" checked="@sel.Contains(r.Agv)" @onchange="e => Toggle(r.Agv, e.Value is true)" aria-label="@r.Agv 호기 선택" /></td>
-                        <td><b>@r.Agv.ToString("D2")</b></td>
+                        <td><button type="button" class="rowbtn" aria-expanded="@(open == r.Agv ? "true" : "false")" aria-label="@($"{r.Agv:D2} 호기 복원 명령")">@r.Agv.ToString("D2")</button></td>
                         <td>@r.Snapshot.Fw</td>
-                        <td class="@(r.Snapshot.Differs ? "warn-text" : "")" title="@(r.Snapshot.Differs ? "저장된 설정이 실행 중인 설정과 다름 — 재부팅하면 바뀝니다" : "")">@r.Snapshot.State@(r.Snapshot.Differs ? " ⚠" : "")</td>
+                        <td class="@(r.Snapshot.Differs ? "warn-text" : "")" title="@(r.Snapshot.Differs ? "저장된 설정과 실행 중인 설정이 다름 — 재부팅하면 저장된 설정으로 변경" : "")">@StateName(r.Snapshot.State)@(r.Snapshot.Differs ? " ⚠ 재부팅 필요" : "")</td>
                         <td class="small" title="@r.TakenAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")">@Ago(r.TakenAt)</td>
                         <td class="mono small">@r.Snapshot.Get("ip")</td>
                         @foreach (var k in CfgSnapshot.FleetKeys)
                         {
                             diffs.TryGetValue(k, out var d);
-                            <td class="small @(d is null ? "" : "bad-text")" title="@(d is null ? "" : $"기준 {d.Expected}")">@r.Snapshot.Get(k)</td>
+                            <td class="small @(d is null ? "" : "bad-text")" title="@(d is null ? "" : $"기준값 {d.Expected}")">@(d is null ? "" : "≠ ")@r.Snapshot.Get(k)</td>
                         }
                         <td class="small">@r.Snapshot.Get("pass_len")</td>
                     </tr>
@@ -82,13 +87,13 @@
                         <tr class="detail"><td colspan="@(CfgSnapshot.FleetKeys.Length + 7)">
                             <div class="detail-box">
                                 <b>@r.Agv.ToString("D2") 호기 — @r.Snapshot.Name</b>
-                                <span class="muted small"> MAC @r.Snapshot.Mac · @r.Snapshot.Part · idf @r.Snapshot.Idf</span>
+                                <span class="muted small"> MAC @r.Snapshot.Mac · 실행 슬롯 @r.Snapshot.Part · ESP-IDF @r.Snapshot.Idf</span>
                                 <div class="row-buttons small">
-                                    <button @onclick="() => CollectOne(r.Agv)" @onclick:stopPropagation disabled="@(!on)">다시 읽기</button>
-                                    <a href="api/cfg/@r.Agv/restore" target="_blank" rel="noopener" @onclick:stopPropagation>복원용 set 명령 (텍스트)</a>
+                                    <button @onclick="() => CollectOne(r.Agv)" @onclick:stopPropagation disabled="@(!on)">이 호기 설정 다시 읽기</button>
+                                    <a href="api/cfg/@r.Agv/restore" target="_blank" rel="noopener" @onclick:stopPropagation>복원 명령 새 창으로 열기</a>
                                 </div>
-                                <p class="muted small">보드 교체 시 붙여 넣는 명령 · 비밀번호 제외 (<code>set pass</code> 는 따로)</p>
-                                <pre class="log small">@string.Join("\n", CfgDrift.RestoreCommands(r.Snapshot))</pre>
+                                <p class="muted small">브리지 보드 교체 시 새 보드에 붙여 넣을 설정 명령 · Wi-Fi 비밀번호는 빠져 있음 — <code>set pass 비밀번호</code> 별도 입력 필요</p>
+                                <pre class="log small" tabindex="0">@string.Join("\n", CfgDrift.RestoreCommands(r.Snapshot))</pre>
                             </div>
                         </td></tr>
                     }
@@ -99,37 +104,37 @@
 </section>
 
 <section class="card">
-    <h2>일괄 변경 <span class="muted small">선택한 호기 · 묶음씩 재부팅</span></h2>
-    <div class="banner warn">⚠ <b>운행 중인 구역은 재부팅 동안 통신이 끊깁니다</b> · 새 설정이 서버에 닿지 않으면 180초 뒤 자동 복귀</div>
+    <h2>여러 호기 설정 한꺼번에 변경 <span class="muted small">위 표에서 선택한 @sel.Count 대</span></h2>
+    <div class="banner warn">⚠ <b>변경한 호기는 재부팅 — 그동안 통신 끊김, AGV 정지 상태에서만</b> · 새 설정으로 서버에 접속하지 못하면 180초 뒤 이전 설정으로 자동 복귀</div>
     <div class="form">
         @for (int i = 0; i < changes.Count; i++)
         {
             var c = changes[i];
             <div class="row-buttons">
                 <select value="@c.Key" @onchange="e => c.Key = e.Value?.ToString() ?? string.Empty" aria-label="바꿀 항목">
-                    @foreach (var k in CfgSnapshot.BulkKeys) { <option value="@k">@k</option> }
+                    @foreach (var k in CfgSnapshot.BulkKeys) { <option value="@k">@CfgValue.Name(k) (@k)</option> }
                 </select>
-                <input type="@(c.Key == "pass" ? "password" : "text")" value="@c.Value" @onchange="e => c.Value = e.Value?.ToString() ?? string.Empty" placeholder="새 값" aria-label="새 값" autocomplete="off" />
-                <button @onclick="() => changes.Remove(c)">빼기</button>
+                <input type="@(c.Key == "pass" ? "password" : "text")" value="@c.Value" @onchange="e => c.Value = e.Value?.ToString() ?? string.Empty" placeholder="@(CfgValue.Hint(c.Key) is { Length: > 0 } h ? h : "새 값")" aria-label="@CfgValue.Name(c.Key) 새 값" autocomplete="off" />
+                <button @onclick="() => changes.Remove(c)">항목 삭제</button>
             </div>
         }
         <div class="row-buttons">
-            <button @onclick="() => changes.Add(new ChangeRow())">항목 추가</button>
-            <button @onclick="FillFromBaseline" title="선택한 호기 중 기준값과 다른 항목을 기준값으로 채웁니다">기준값으로 맞추기</button>
-            <label class="small">한 번에 <input type="number" class="w-sm" min="1" max="50" @bind="batch" /> 대씩</label>
-            <button class="primary" @onclick="StartBulk" disabled="@(Bulk.Running || sel.Count == 0 || changes.Count == 0)">@sel.Count 대에 적용 시작</button>
+            <button @onclick="() => changes.Add(new ChangeRow())">바꿀 항목 추가</button>
+            <button @onclick="FillFromBaseline" title="선택한 호기의 설정 중 기준값과 다른 항목과 기준값을 위 칸에 넣음 (아직 변경 안 함)">기준값과 다른 항목 불러오기</button>
+            <label class="small">동시에 변경할 호기 수 <input type="number" class="w-sm" min="1" max="50" @bind="batch" /></label>
+            <button class="primary" @onclick="StartBulk" disabled="@(Bulk.Running || sel.Count == 0 || changes.Count == 0)">선택한 @sel.Count 대 설정 변경·재부팅</button>
             @if (bulkMsg is not null) { <span class="msg @(bulkErr ? "err" : "")" role="alert">@bulkMsg</span> }
         </div>
     </div>
 
     @if (Bulk.Current is { } run)
     {
-        <h3>진행 <span class="muted small">@run.StartedAt.ToLocalTime().ToString("HH:mm:ss") 시작 · @string.Join(", ", run.Changes.Select(c => $"{c.Key}={c.Shown}"))</span></h3>
+        <h3>변경 진행 상황 <span class="muted small">@run.StartedAt.ToLocalTime().ToString("HH:mm:ss") 시작 · @string.Join(", ", run.Changes.Select(c => $"{CfgValue.Name(c.Key)} = {c.Shown}"))</span></h3>
         <div class="state-line @(run.State switch { BulkRunState.Running => "applying", BulkRunState.Done => "uptodate", _ => "error" })" role="status">
-            @(run.State switch { BulkRunState.Running => $"진행 중 — 묶음 {run.CurrentBatch}/{run.BatchCount}", BulkRunState.Done => "완료", BulkRunState.Failed => "실패", _ => "취소" }) · @run.Message
-            @if (run.State == BulkRunState.Running) { <button @onclick="Bulk.Cancel">취소</button> }
+            @(run.State switch { BulkRunState.Running => $"진행 중 — {run.BatchCount}묶음 중 {run.CurrentBatch}번째", BulkRunState.Done => "완료", BulkRunState.Failed => "실패", _ => "취소됨" }) · @run.Message
+            @if (run.State == BulkRunState.Running) { <button @onclick="Bulk.Cancel">남은 호기 변경 취소</button> }
         </div>
-        <div class="table-wrap"><table class="grid">
+        <div class="table-wrap" tabindex="0" role="group" aria-label="호기별 변경 결과"><table class="grid">
             <thead><tr><th>호기</th><th>상태</th><th>내용</th></tr></thead>
             <tbody>
                 @foreach (var t in run.Targets)
@@ -146,20 +151,20 @@
 </section>
 
 @code {
-    static readonly (string Title, (string Key, string Label)[] Fields)[] baseGroups =
+    static readonly (string Title, string[] Keys)[] baseGroups =
     [
-        ("Wi-Fi · 네트워크", [("ssid", "SSID"), ("mask", "서브넷 마스크 (mask)"), ("gw", "게이트웨이 (gw)"), ("dns", "DNS"), ("dns2", "보조 DNS (dns2)")]),
-        ("서버", [("server", "서버 주소 (server)"), ("server_port", "서버 포트"), ("local_port", "로컬 포트")]),
-        ("통신", [("rfid_dst", "RFID 목적지"), ("rfid_port", "RFID 포트"), ("main_baud", "메인 보드레이트"), ("rfid_baud", "RFID 보드레이트"), ("hb_ms", "하트비트 (ms)")]),
+        ("Wi-Fi · 네트워크", ["ssid", "mask", "gw", "dns", "dns2"]),
+        ("서버 접속", ["server", "server_port", "local_port"]),
+        ("RFID · 메인보드 통신", ["rfid_dst", "rfid_port", "main_baud", "rfid_baud", "hb_ms"]),
     ];
     /// <summary>기준값 입력칸을 묶음별로 — 목록에 없는 새 항목은 '기타'로 빠짐없이 보인다</summary>
-    static IEnumerable<(string Title, (string Key, string Label)[] Fields)> BaseGroups()
+    static IEnumerable<(string Title, string[] Keys)> BaseGroups()
     {
-        var known = baseGroups.SelectMany(g => g.Fields.Select(f => f.Key)).ToHashSet();
-        foreach (var g in baseGroups) yield return (g.Title, g.Fields.Where(f => CfgSnapshot.FleetKeys.Contains(f.Key)).ToArray());
-        var rest = CfgSnapshot.FleetKeys.Where(k => !known.Contains(k)).Select(k => (k, k)).ToArray();
+        foreach (var g in baseGroups) yield return (g.Title, g.Keys.Where(CfgSnapshot.FleetKeys.Contains).ToArray());
+        var rest = CfgSnapshot.FleetKeys.Except(baseGroups.SelectMany(g => g.Keys)).ToArray();
         if (rest.Length > 0) yield return ("기타", rest);
     }
+    static string StateName(string s) => s switch { "saved" => "저장됨", "trial" => "변경 확인 중", "default" => "초기값", _ => s };
     static bool IsNum(string k) => k.EndsWith("_port") || k.EndsWith("_baud") || k == "hb_ms";
 
     sealed class ChangeRow { public string Key { get; set; } = "hb_ms"; public string Value { get; set; } = ""; }
@@ -167,7 +172,7 @@
     List<CfgEntry> rows = [];
     int driftCount;
     int? open;
-    bool onlyDrift, collecting, collectErr, bulkErr;
+    bool onlyDrift, collecting, collectErr, collectWarn, bulkErr, baseErr, blDirty;
     string? collectMsg, baseMsg, bulkMsg;
     int batch = 5;
     readonly HashSet<int> sel = new();
@@ -196,39 +201,55 @@
     void Toggle(int agv, bool on) { if (on) sel.Add(agv); else sel.Remove(agv); }
 
     // ───── 기준값 ─────
+    void SetBl(string k, string v) { bl[k] = v; blDirty = true; baseMsg = null; }
     void SaveBaseline()
     {
-        Cfg.SetBaseline(bl.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value.Trim()));
-        baseMsg = $"저장했습니다 ({Cfg.Baseline().Count}개 항목)";
+        baseErr = false;
+        var values = bl.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value.Trim());
+        var bad = values.Where(kv => CfgValue.Problem(kv.Key, kv.Value) is not null).Select(kv => CfgValue.Name(kv.Key)).ToList();
+        if (bad.Count > 0) { baseMsg = $"저장 안 함 — 형식 오류: {string.Join(", ", bad)}"; baseErr = true; return; }
+        Cfg.SetBaseline(values);
+        blDirty = false;
+        baseMsg = $"기준값 저장 완료 ({values.Count}개 항목)";
     }
+    /// <summary>입력칸만 채운다 — 저장은 운용자가 확인하고 [기준값 저장]으로</summary>
     void FromFleet()
     {
-        var n = Cfg.SetBaselineFromFleet();
-        bl.Clear(); foreach (var (k, v) in Cfg.Baseline()) bl[k] = v;
-        baseMsg = n == 0 ? "수집된 설정이 없습니다" : $"다수결로 {n}개 항목을 채웠습니다 — 확인하고 필요하면 고쳐서 저장하세요";
+        var common = Cfg.MostCommonValues();
+        baseErr = false;
+        if (common.Count == 0) { baseMsg = "읽은 설정 없음 — [온라인 호기 설정 다시 읽기] 먼저 필요"; baseErr = true; return; }
+        bl.Clear(); foreach (var (k, v) in common) bl[k] = v;
+        blDirty = true;
+        baseMsg = $"입력칸 {common.Count}개 채움 — 확인 후 [기준값 저장] 필요";
     }
-    void ClearBaseline() { bl.Clear(); Cfg.SetBaseline(new Dictionary<string, string>()); baseMsg = "기준값을 비웠습니다"; }
+    async Task ClearBaseline()
+    {
+        if (!await JS.ConfirmAsync("공통 기준값 모두 삭제\n저장된 기준값과 입력칸을 모두 비움 — 다른 호기 찾기 중단\n호기의 실제 설정은 그대로 유지", "기준값 모두 삭제", danger: true)) return;
+        bl.Clear(); Cfg.SetBaseline(new Dictionary<string, string>()); blDirty = baseErr = false; baseMsg = "기준값 삭제 완료";
+    }
 
     // ───── 수집 ─────
     async Task CollectOnline()
     {
-        collecting = true; collectMsg = null; collectErr = false;
+        collecting = true; collectMsg = null; collectErr = collectWarn = false;
         try
         {
             var ids = Reg.Snapshot().Where(a => a.Online(Opt.Value.OfflineAfterSec)).Select(a => a.Id).ToList();
-            string? why = null; int ok = 0, fail = 0;
+            var failed = new List<(int agv, string why)>(); int ok = 0;
             foreach (var chunk in ids.Chunk(4))
-                foreach (var r in await Task.WhenAll(chunk.Select(a => Cfg.CollectAsync(a))))
-                    if (r.Ok) ok++; else { fail++; why ??= r.Message; }
-            collectMsg = $"읽음 {ok}대" + (fail > 0 ? $", 실패 {fail}대 — 예: {why}" : "");
-            collectErr = fail > 0 && ok == 0;
+                foreach (var (agv, r) in await Task.WhenAll(chunk.Select(async a => (a, await Cfg.CollectAsync(a)))))
+                    if (r.Ok) ok++; else failed.Add((agv, r.Message));
+            collectMsg = ids.Count == 0 ? "온라인 호기 없음"
+                : $"{ok}대 읽기 완료" + (failed.Count > 0 ? $" · {failed.Count}대 실패 — " + string.Join(" / ", failed.GroupBy(x => x.why).Select(g => $"{string.Join(", ", g.Select(x => x.agv.ToString("D2")))} 호기: {g.Key}")) : "");
+            collectErr = ids.Count == 0 || (failed.Count > 0 && ok == 0);
+            collectWarn = failed.Count > 0;
         }
         finally { collecting = false; Load(); }
     }
     async Task CollectOne(int agv)
     {
         var r = await Cfg.CollectAsync(agv);
-        collectMsg = $"{agv:D2} 호기: {r.Message}"; collectErr = !r.Ok;
+        collectMsg = $"{agv:D2} 호기: {r.Message}"; collectErr = !r.Ok; collectWarn = false;
         Load();
     }
 
@@ -239,7 +260,7 @@
     void FillFromBaseline()
     {
         var keys = sel.SelectMany(a => Cfg.DriftOf(a)).GroupBy(d => d.Key).Select(g => (g.Key, Value: g.First().Expected)).ToList();
-        if (keys.Count == 0) { bulkMsg = "선택한 호기에 기준값과 다른 항목이 없습니다"; bulkErr = false; return; }
+        if (keys.Count == 0) { bulkMsg = sel.Count == 0 ? "위 표에서 호기 선택 필요" : "선택한 호기는 모두 기준값과 같음"; bulkErr = sel.Count == 0; return; }
         changes.Clear();
         foreach (var (k, v) in keys) changes.Add(new ChangeRow { Key = k, Value = v });
         bulkMsg = null;
@@ -251,12 +272,12 @@
         var list = changes.Where(c => c.Value.Length > 0).Select(c => new BulkChange(c.Key, c.Value.Trim())).ToList();
         if (CfgBulkService.Check(list, sel.ToList(), batch) is { } bad) { bulkMsg = bad; bulkErr = true; return; }
         var risky = list.Any(c => c.Key is "server" or "server_port" or "local_port" or "ssid" or "pass" or "mask" or "gw");
-        var text = $"{sel.Count}대 설정 변경 · 재부팅\n" + string.Join("\n", list.Select(c => $"{c.Key}: {c.Shown}")) +
-                   $"\n묶음: {batch}대씩 · 실패하면 중단" +
-                   (risky ? "\n⚠ 네트워크 항목 — 서버에 닿지 못하면 180초 뒤 이전 설정으로 복귀" : "");
+        var text = $"{sel.Count}대 설정 변경 · 재부팅\n호기: {string.Join(", ", sel.OrderBy(x => x).Take(12).Select(x => x.ToString("D2")))}{(sel.Count > 12 ? " …" : "")}\n" + string.Join("\n", list.Select(c => $"{CfgValue.Name(c.Key)} → {c.Shown}")) +
+                   $"\n순서: {batch}대씩 변경 · 한 대라도 실패하면 남은 호기는 변경 안 함" +
+                   (risky ? "\n⚠ 네트워크 설정 변경 — 서버에 접속하지 못하면 180초 뒤 이전 설정으로 자동 복귀" : "");
         try
         {
-            if (!await JS.ConfirmAsync(text, "설정 적용·재부팅", "취소", danger: true)) return;
+            if (!await JS.ConfirmAsync(text, "설정 변경·재부팅", "취소", danger: true)) return;
             Bulk.Start(sel.ToList(), list, batch);
         }
         catch (InvalidOperationException e) { bulkMsg = e.Message; bulkErr = true; }
@@ -265,8 +286,8 @@
 
     static string StateText(BulkTargetState s) => s switch
     {
-        BulkTargetState.Waiting => "대기", BulkTargetState.Applying => "적용 중", BulkTargetState.Rebooting => "재부팅 대기", BulkTargetState.Verifying => "확인 중",
-        BulkTargetState.Done => "완료", BulkTargetState.Failed => "실패", _ => "건너뜀",
+        BulkTargetState.Waiting => "대기", BulkTargetState.Applying => "변경 중", BulkTargetState.Rebooting => "재부팅 중", BulkTargetState.Verifying => "확인 중",
+        BulkTargetState.Done => "완료", BulkTargetState.Failed => "실패", _ => "변경 안 함",
     };
 
     static string Ago(DateTime utc)

@@ -25,7 +25,7 @@ public sealed partial class DspPackage
     public const ushort CoffTargetC2000 = 0x009D;
     public const ushort ElfMachineC2000 = 141;
     /// <summary>패키지를 다시 만들라는 안내 (구조 오류 메시지 끝)</summary>
-    public const string Remake = " — dsp_pack.py bundle 로 다시 만드세요";
+    public const string Remake = " — dsp_pack.py bundle 로 다시 만들기";
 
     /// <summary>패키지 ID = sha256(manifest.json 의 ZIP 안 바이트) 소문자 hex 앞 16자</summary>
     public string PkgId { get; private init; } = "";
@@ -63,12 +63,12 @@ public sealed partial class DspPackage
         limits ??= DspPackageLimits.Default;
         ZipArchive za;
         try { za = new ZipArchive(zip, ZipArchiveMode.Read, leaveOpen: true); }
-        catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException or ArgumentException) { return Fail("ZIP 이 아니거나 손상된 파일입니다" + Remake); }
+        catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException or ArgumentException) { return Fail("ZIP 이 아니거나 손상된 파일" + Remake); }
         using (za)
         {
             try { return Check(za, limits); }
             // 지원하지 않는 압축 방식·CRC 오류·잘린 항목 (stored·deflate 만 씀)
-            catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException) { return Fail($"패키지를 풀지 못했습니다 ({e.Message}) — 손상됐거나 지원하지 않는 압축입니다. dsp_pack.py bundle 로 다시 만드세요"); }
+            catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException) { return Fail($"패키지를 풀지 못함 ({e.Message}) — 손상됐거나 지원하지 않는 압축임 dsp_pack.py bundle 로 다시 만들기"); }
         }
     }
 
@@ -83,18 +83,18 @@ public sealed partial class DspPackage
         {
             var n = e.FullName;
             var shown = n.Length > 64 ? n[..64] + "…" : n;
-            if (!IsValidEntryName(n)) return Fail($"패키지 항목 이름 '{shown}' 이 규칙에 맞지 않습니다 (하위 폴더·경로·'..' 불가, 영문·숫자·._- 60자 이하)" + Remake);
-            if (!seen.Add(n)) return Fail($"패키지에 같은 이름의 항목이 둘 있습니다 ('{shown}')" + Remake);
-            if (e.IsEncrypted) return Fail($"암호가 걸린 항목 '{shown}' 은 받지 않습니다" + Remake);
+            if (!IsValidEntryName(n)) return Fail($"패키지 항목 이름 '{shown}' 이 규칙에 맞지 않음 (하위 폴더·경로·'..' 불가, 영문·숫자·._- 60자 이하)" + Remake);
+            if (!seen.Add(n)) return Fail($"패키지에 같은 이름의 항목이 둘 있음 ('{shown}')" + Remake);
+            if (e.IsEncrypted) return Fail($"암호가 걸린 항목 '{shown}' 은 받지 않음" + Remake);
             var what = n.Equals("manifest.json", StringComparison.OrdinalIgnoreCase) ? "manifest.json"
                      : n.EndsWith(".dspfw", StringComparison.OrdinalIgnoreCase) ? ".dspfw"
                      : n.EndsWith(".out", StringComparison.OrdinalIgnoreCase) ? ".out"
                      : n.EndsWith(".map", StringComparison.OrdinalIgnoreCase) ? ".map" : null;
-            if (what is null) return Fail($"패키지에 알 수 없는 항목 '{shown}' 이 있습니다 — manifest.json·.dspfw·.out·.map 4개만 들어갑니다. dsp_pack.py bundle 로 다시 만드세요");
-            if (!found.TryAdd(what, e)) return Fail($"패키지에 {what} 이 둘 이상입니다" + Remake);
+            if (what is null) return Fail($"패키지에 알 수 없는 항목 '{shown}' 이 있음 — manifest.json·.dspfw·.out·.map 4개만 들어감 dsp_pack.py bundle 로 다시 만들기");
+            if (!found.TryAdd(what, e)) return Fail($"패키지에 {what} 이 둘 이상" + Remake);
         }
         foreach (var what in new[] { "manifest.json", ".dspfw", ".out", ".map" })
-            if (!found.ContainsKey(what)) return Fail($"패키지에 {what} 이 없습니다" + Remake);
+            if (!found.ContainsKey(what)) return Fail($"패키지에 {what} 이 없음" + Remake);
         ZipArchiveEntry manifestE = found["manifest.json"], dspfwE = found[".dspfw"], outE = found[".out"], mapE = found[".map"];
 
         // ── 2절: manifest ──
@@ -108,20 +108,20 @@ public sealed partial class DspPackage
             using var doc = JsonDocument.Parse(span.ToArray());
             man = doc.RootElement.Clone();
         }
-        catch (JsonException) { return Fail("manifest.json 이 JSON 이 아닙니다" + Remake); }
-        if (man.ValueKind != JsonValueKind.Object) return Fail("manifest.json 이 JSON 객체가 아닙니다" + Remake);
+        catch (JsonException) { return Fail("manifest.json 이 JSON 이 아님" + Remake); }
+        if (man.ValueKind != JsonValueKind.Object) return Fail("manifest.json 이 JSON 객체가 아님" + Remake);
         var fmt = Str(man, "format");
         var fver = Long(man, "format_ver");
         if (fmt != Format || fver != FormatVersion)
-            return Fail($"패키지 형식이 다릅니다 (format '{fmt ?? "?"}', format_ver {fver?.ToString() ?? "?"}) — 이 서버는 {Format} {FormatVersion} 만 받습니다");
+            return Fail($"패키지 형식이 다름 (format '{fmt ?? "?"}', format_ver {fver?.ToString() ?? "?"}) — 이 서버는 {Format} {FormatVersion} 만 받음");
         var ver = Str(man, "ver");
-        if (string.IsNullOrEmpty(ver)) return Fail("manifest 에 ver 가 없습니다" + Remake);
+        if (string.IsNullOrEmpty(ver)) return Fail("manifest 에 ver 가 없음" + Remake);
         var linkCheck = Str(man, "link_check");
-        if (linkCheck is not ("time" or "name" or "skipped")) return Fail($"manifest 의 link_check '{linkCheck ?? "?"}' 가 time·name·skipped 가 아닙니다" + Remake);
-        if (!Obj(man, "files", out var files)) return Fail("manifest 에 files 가 없습니다" + Remake);
+        if (linkCheck is not ("time" or "name" or "skipped")) return Fail($"manifest 의 link_check '{linkCheck ?? "?"}' 가 time·name·skipped 가 아님" + Remake);
+        if (!Obj(man, "files", out var files)) return Fail("manifest 에 files 가 없음" + Remake);
         if (!Obj(files, "dspfw", out var mDspfw) || !Obj(files, "out", out var mOut) || !Obj(files, "map", out var mMap))
-            return Fail("manifest 의 files 에 dspfw·out·map 이 모두 있어야 합니다" + Remake);
-        if (!Obj(man, "dspfw", out var mImg)) return Fail("manifest 에 dspfw(app_len·app_crc32·build_time) 가 없습니다" + Remake);
+            return Fail("manifest 의 files 에 dspfw·out·map 이 모두 있어야 함" + Remake);
+        if (!Obj(man, "dspfw", out var mImg)) return Fail("manifest 에 dspfw(app_len·app_crc32·build_time) 가 없음" + Remake);
 
         // ── 내용 (한도는 읽으면서) · sha256·크기 ──
         var dspfw = ReadLimited(dspfwE, lim.Dspfw, ".dspfw", out err); if (dspfw is null) return Fail(err!);
@@ -133,35 +133,35 @@ public sealed partial class DspPackage
 
         // ── .dspfw: 형식·버전 규칙·manifest 와 일치 ──
         var img = DspfwImage.Parse(dspfw);
-        if (img is null) return Fail($"패키지의 {dspfwE.FullName}: .dspfw 형식·CRC·블록 구조가 틀립니다 (파일 헤더 버전 = 앱 헤더 버전 포함)" + Remake);
+        if (img is null) return Fail($"패키지의 {dspfwE.FullName}: .dspfw 형식·CRC·블록 구조가 틀림 (파일 헤더 버전 = 앱 헤더 버전 포함)" + Remake);
         if (!DspVersion.IsValid(img.Version))
-            return Fail($"메인보드 버전은 {DspVersion.MaxLength}자 이하 영문·숫자·._- 만 됩니다 (파일 헤더 버전 '{img.Version}') — dsp_pack.py bundle --ver 를 고쳐 다시 묶으세요");
-        if (ver != img.Version) return Fail($"manifest 의 ver({ver})와 .dspfw 헤더 버전({img.Version})이 다릅니다" + Remake);
-        if (Long(mImg, "app_len") != img.AppLen) return Fail($"manifest 의 dspfw.app_len({Long(mImg, "app_len")?.ToString() ?? "?"})이 .dspfw 앱 헤더({img.AppLen})와 다릅니다" + Remake);
+            return Fail($"메인보드 버전은 {DspVersion.MaxLength}자 이하 영문·숫자·._- 만 됨 (파일 헤더 버전 '{img.Version}') — dsp_pack.py bundle --ver 를 고쳐 다시 묶기");
+        if (ver != img.Version) return Fail($"manifest 의 ver({ver})와 .dspfw 헤더 버전({img.Version})이 다름" + Remake);
+        if (Long(mImg, "app_len") != img.AppLen) return Fail($"manifest 의 dspfw.app_len({Long(mImg, "app_len")?.ToString() ?? "?"})이 .dspfw 앱 헤더({img.AppLen})와 다름" + Remake);
         var crcText = Str(mImg, "app_crc32");
         if (crcText is null || !crcText.Equals(img.AppCrc32.ToString("x8"), StringComparison.OrdinalIgnoreCase))
-            return Fail($"manifest 의 dspfw.app_crc32({crcText ?? "?"})가 .dspfw 앱 헤더({img.AppCrc32:x8})와 다릅니다" + Remake);
-        if (Long(mImg, "build_time") != img.BuildTime) return Fail($"manifest 의 dspfw.build_time 이 .dspfw 앱 헤더({img.BuildTime})와 다릅니다" + Remake);
+            return Fail($"manifest 의 dspfw.app_crc32({crcText ?? "?"})가 .dspfw 앱 헤더({img.AppCrc32:x8})와 다름" + Remake);
+        if (Long(mImg, "build_time") != img.BuildTime) return Fail($"manifest 의 dspfw.build_time 이 .dspfw 앱 헤더({img.BuildTime})와 다름" + Remake);
 
         var warn = new List<string>();
         // ── 3절: .out ──
         var o = CheckOut(outB, out err);
         if (o is null) return Fail(err!);
-        if (Str(mOut, "format") is { } mf && mf != o.Value.format) return Fail($"manifest 의 files.out.format({mf})과 실제 .out 형식({o.Value.format})이 다릅니다" + Remake);
+        if (Str(mOut, "format") is { } mf && mf != o.Value.format) return Fail($"manifest 의 files.out.format({mf})과 실제 .out 형식({o.Value.format})이 다름" + Remake);
         if (o.Value.format != "elf" && o.Value.target != CoffTargetC2000)
-            warn.Add($".out 의 COFF 대상 ID 가 0x{o.Value.target:X4}({o.Value.target}) 입니다 — C2000 은 0x009D(157) 로 알고 있음. 맞는 빌드인지 확인하세요");
+            warn.Add($".out 의 COFF 대상 ID 가 0x{o.Value.target:X4}({o.Value.target}) 임 — C2000 은 0x009D(157) 로 알고 있음. 맞는 빌드인지 확인");
         // ── 3절: .map ──
-        if (Array.IndexOf(mapB, (byte)0) >= 0) return Fail(".map 에 NUL 바이트가 있습니다 — CCS 링커 맵(텍스트)이 아닙니다");
+        if (Array.IndexOf(mapB, (byte)0) >= 0) return Fail(".map 에 NUL 바이트가 있음 — CCS 링커 맵(텍스트)이 아님");
         var mapText = Encoding.Latin1.GetString(mapB);
         var mo = MapOutput().Match(mapText);
-        if (!mo.Success) return Fail(".map 이 CCS 링커 맵이 아닙니다 (OUTPUT FILE NAME 없음)");
+        if (!mo.Success) return Fail(".map 이 CCS 링커 맵이 아님 (OUTPUT FILE NAME 없음)");
         var mapOut = BaseName(mo.Groups[1].Value.Trim());
         long? linked = null;
         if (MapLinked().Match(mapText) is { Success: true } ml) linked = ParseCtime(ml.Groups[1].Value);
 
         // ── 4절: .map ↔ .out 연결 확인 ──
         if (linkCheck == "skipped")
-            warn.Add("패커가 .map↔.out 연결 확인을 건너뛰었습니다 (--no-link-check) — 같은 빌드의 .map 인지 확인하세요");
+            warn.Add("패커가 .map↔.out 연결 확인을 건너뜀 (--no-link-check) — 같은 빌드의 .map 인지 확인");
         else
         {
             var outName = fOut.OrigName;
@@ -169,17 +169,17 @@ public sealed partial class DspPackage
             long ts = o.Value.timestamp;
             if (ts > 0 && linked is { } lt)
             {
-                if (!LinkTimeMatches(ts - lt)) return Fail(".map 과 .out 의 링크 시각이 다릅니다 — 같은 빌드의 .map 이 아닙니다");
+                if (!LinkTimeMatches(ts - lt)) return Fail(".map 과 .out 의 링크 시각이 다름 — 같은 빌드의 .map 이 아님");
                 got = "time";
                 if (!mapOut.Equals(outName, StringComparison.OrdinalIgnoreCase))
-                    warn.Add($".map 의 출력 파일 이름({mapOut})과 .out 이름({outName})이 다르지만 링크 시각이 같아 받았습니다");
+                    warn.Add($".map 의 출력 파일 이름({mapOut})과 .out 이름({outName})이 다르지만 링크 시각이 같아 받음");
             }
             else
             {
-                if (!mapOut.Equals(outName, StringComparison.OrdinalIgnoreCase)) return Fail($".map 의 출력 파일 이름({mapOut})과 .out 이름({outName})이 다릅니다");
+                if (!mapOut.Equals(outName, StringComparison.OrdinalIgnoreCase)) return Fail($".map 의 출력 파일 이름({mapOut})과 .out 이름({outName})이 다름");
                 got = "name";
             }
-            if (got != linkCheck) return Fail($"manifest 의 link_check({linkCheck})와 서버 판정({got})이 다릅니다" + Remake);
+            if (got != linkCheck) return Fail($"manifest 의 link_check({linkCheck})와 서버 판정({got})이 다름" + Remake);
         }
 
         return new(new DspPackage
@@ -226,18 +226,18 @@ public sealed partial class DspPackage
         {
             if (b.Length < 20 || b[4] != 1 || b[5] != 1 || BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(18)) != ElfMachineC2000)
             {
-                err = ".out 이 C2000 .out 이 아닙니다 (ELF32 리틀엔디언, e_machine 141 이어야 함)";
+                err = ".out 이 C2000 .out 이 아님 (ELF32 리틀엔디언, e_machine 141 이어야 함)";
                 return null;
             }
             return ("elf", ElfMachineC2000, 0);
         }
         if (b.Length >= 2 && BinaryPrimitives.ReadUInt16LittleEndian(b) is 0x00C1 or 0x00C2)
         {
-            if (b.Length < 22) { err = ".out 의 TI COFF 머리가 22바이트보다 짧습니다 — 손상된 .out"; return null; }
+            if (b.Length < 22) { err = ".out 의 TI COFF 머리가 22바이트보다 짧음 — 손상된 .out"; return null; }
             var fmt = BinaryPrimitives.ReadUInt16LittleEndian(b) == 0x00C1 ? "coff1" : "coff2";
             return (fmt, BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(20)), BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(4)));
         }
-        err = ".out 이 TI .out(COFF/ELF) 이 아닙니다 — CCS 링커 출력(.out)을 넣으세요";
+        err = ".out 이 TI .out(COFF/ELF) 이 아님 — CCS 링커 출력(.out) 필요";
         return null;
     }
 
@@ -253,7 +253,7 @@ public sealed partial class DspPackage
         int n;
         while ((n = s.Read(buf, 0, buf.Length)) > 0)
         {
-            if (ms.Length + n > max) { err = $"패키지의 {what} 이 한도 {Size(max)} 를 넘습니다"; return null; }
+            if (ms.Length + n > max) { err = $"패키지의 {what} 이 한도 {Size(max)} 를 넘음"; return null; }
             ms.Write(buf, 0, n);
         }
         return ms.ToArray();
@@ -263,9 +263,9 @@ public sealed partial class DspPackage
     {
         err = null;
         var sha = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
-        if (Str(m, "name") is { } name && name != e.FullName) { err = $"manifest 의 files.{key}.name({name})이 패키지 항목({e.FullName})과 다릅니다" + Remake; return null; }
-        if (Long(m, "size") is not { } size || size != data.Length) { err = $"패키지의 {e.FullName} 크기(실제 {data.Length:N0} B)가 manifest(files.{key}.size)와 다릅니다" + Remake; return null; }
-        if (Str(m, "sha256") is not { } want || !want.Equals(sha, StringComparison.OrdinalIgnoreCase)) { err = $"패키지의 {e.FullName} SHA-256 이 manifest 와 다릅니다 (손상되었거나 수정됨)" + Remake; return null; }
+        if (Str(m, "name") is { } name && name != e.FullName) { err = $"manifest 의 files.{key}.name({name})이 패키지 항목({e.FullName})과 다름" + Remake; return null; }
+        if (Long(m, "size") is not { } size || size != data.Length) { err = $"패키지의 {e.FullName} 크기(실제 {data.Length:N0} B)가 manifest(files.{key}.size)와 다름" + Remake; return null; }
+        if (Str(m, "sha256") is not { } want || !want.Equals(sha, StringComparison.OrdinalIgnoreCase)) { err = $"패키지의 {e.FullName} SHA-256 이 manifest 와 다름 (손상되었거나 수정됨)" + Remake; return null; }
         var orig = Str(m, "orig_name");
         return new DspPackageFile(e.FullName, string.IsNullOrEmpty(orig) ? e.FullName : orig, data, sha);
     }

@@ -595,7 +595,7 @@ def s8_upload_reject(ctx):
     with __import__("zipfile").ZipFile(__import__("io").BytesIO(pk)) as z:
         no_map = dsppkg.zip_entries([(n, z.read(n)) for n in z.namelist() if not n.endswith(".map")])
     cases = [("bare .dspfw", "dsp", "ok.dspfw", good, ".dsppkg"),
-             (".map 없음", "dsp", "nomap.dsppkg", no_map, ".map 이 없습니다"),
+             (".map 없음", "dsp", "nomap.dsppkg", no_map, ".map 이 없음"),
              ("링크 시각 다름", "dsp", "time.dsppkg", dsppkg.build(good, stem="agv", tz=100), "링크 시각"),
              ("버전 9자", "dsp", "a9.dsppkg", pkg_of(nine, "1.8.0.001"), "8자"),
              ("블록 깨짐", "dsp", "bad.dsppkg", pkg_of(broken), "블록 구조"),
@@ -910,7 +910,7 @@ def legacy_entry_rejected(ctx):
         old = next((e for e in api.get("/api/firmware") if e["id"] == fid), None)
         check(old is not None and old["hasOriginals"] is False and old["pkgId"] == "", f"이전 등록이 목록에 안 보임: {old}")
         st, body = api.post("/api/jobs", {"firmwareId": fid, "targets": [7], "applyMode": "Immediate"})
-        want = "원본(.out·.map) 패키지가 없는 펌웨어는 배포할 수 없습니다 — 패키지로 다시 올리세요"
+        want = "빌드 원본(.out·.map) 없는 펌웨어는 배포 불가 — 같은 버전을 패키지(.dsppkg)로 다시 올리기"
         check(st == 400 and body == want, f"이전 등록으로 작업 생성: {st} {body}")
         check(api.get("/api/jobs") == [], "거부했는데 작업이 생김")
         st, body = api.post("/api/jobs", {"firmwareId": fid, "targets": [7], "applyMode": "Approve", "recover": True})

@@ -6,7 +6,7 @@
 
 <PageTitle>Wi-Fi 분석 · AGV FOTA</PageTitle>
 <h1>Wi-Fi 분석</h1>
-<p class="muted">끊김·AP 이동(로밍) 분석 · 위치 = 마지막으로 읽은 RFID 태그 · -75 dBm 이하 = 약한 신호 · @(Opt.Value.WifiKeepDays)일 보관</p>
+<p class="muted">Wi-Fi 가 약하거나 자주 끊기는 AP·위치 찾기 · 위치 = 호기가 마지막으로 읽은 바닥 RFID 태그 · 약한 신호 = @(WifiAggregator.WeakRssi) dBm 이하 · 기록 @(Opt.Value.WifiKeepDays)일 보관</p>
 
 <div class="stats">
     <span class="muted small">기간</span>
@@ -14,20 +14,20 @@
     {
         <button class="stat @(hours == h ? "on" : "")" @onclick="() => SetHours(h)">@label</button>
     }
-    <select class="grp" value="@(agv?.ToString() ?? "")" @onchange="e => SetAgv(e.Value?.ToString())" aria-label="사건을 볼 호기">
-        <option value="">사건: 전체 호기</option>
+    <select class="grp" value="@(agv?.ToString() ?? "")" @onchange="e => SetAgv(e.Value?.ToString())" aria-label="끊김·AP 이동 기록을 볼 호기">
+        <option value="">끊김·AP 이동 기록: 전체 호기</option>
         @foreach (var a in Reg.Snapshot()) { <option value="@a.Id">@a.Id.ToString("D2") 호기</option> }
     </select>
-    <button @onclick="Refresh">새로 고침</button>
+    <button @onclick="Refresh">다시 읽기</button>
 </div>
 
 <section class="card">
-    <h2>AP 별 <span class="muted small">약한 신호·끊김이 많은 AP 가 위</span></h2>
-    @if (aps.Count == 0) { <div class="empty">아직 집계가 없습니다. heartbeat 가 쌓이면 30초 안에 나타납니다.</div> }
+    <h2>AP(공유기)별 신호 <span class="muted small">문제가 많은 순서</span></h2>
+    @if (aps.Count == 0) { <div class="empty">기록 없음 — 호기가 접속하면 약 30초 뒤 표시</div> }
     else
     {
-        <div class="table-wrap"><table class="grid">
-            <thead><tr><th>AP (BSSID)</th><th>지금 붙은 호기</th><th>표본</th><th>평균 RSSI</th><th>최저</th><th>약한 신호</th><th>끊김</th><th>이 AP 로 옮겨 옴</th></tr></thead>
+        <div class="table-wrap" tabindex="0" role="group" aria-label="Wi-Fi 기록 표"><table class="grid">
+            <thead><tr><th title="BSSID">AP 주소</th><th>지금 연결된 호기</th><th>측정 횟수</th><th>평균 신호 (dBm)</th><th>최저 신호</th><th>약한 신호 비율</th><th>끊김 횟수</th><th>이 AP 로 이동해 온 횟수</th></tr></thead>
             <tbody>
                 @foreach (var r in aps)
                 {
@@ -36,8 +36,8 @@
                         <td class="mono">@r.Bssid</td>
                         <td class="small">@(now.Count == 0 ? "" : $"{now.Count}대 ({string.Join(", ", now.Take(8).Select(i => i.ToString("D2")))}{(now.Count > 8 ? " …" : "")})")</td>
                         <td>@r.Samples.ToString("N0")</td>
-                        <td class="@Cls(r.AvgRssi)">@r.AvgRssi.ToString("0.0")</td>
-                        <td class="@Cls(r.MinRssi)">@r.MinRssi</td>
+                        <td class="@RssiLevel.Css(r.AvgRssi)">@r.AvgRssi.ToString("0.0")</td>
+                        <td class="@RssiLevel.Css(r.MinRssi)">@r.MinRssi</td>
                         <td class="@(r.WeakPercent >= 10 ? "warn-text" : "")">@r.WeakPercent.ToString("0.0")%</td>
                         <td class="@(r.Drops > 0 ? "bad-text" : "")">@r.Drops</td>
                         <td>@r.Roams</td>
@@ -49,20 +49,20 @@
 </section>
 
 <section class="card">
-    <h2>위치(RFID 태그) 별 <span class="muted small">위쪽 = 음영·로밍 문제 후보</span></h2>
-    @if (spots.Count == 0) { <div class="empty">아직 집계가 없습니다.</div> }
+    <h2>위치(RFID 태그)별 신호 <span class="muted small">문제가 많은 순서 — 위쪽일수록 Wi-Fi 음영 의심</span></h2>
+    @if (spots.Count == 0) { <div class="empty">기록 없음</div> }
     else
     {
-        <div class="table-wrap"><table class="grid">
-            <thead><tr><th>태그</th><th>표본</th><th>평균 RSSI</th><th>최저</th><th>약한 신호</th><th>끊김</th><th>로밍</th><th>붙은 AP 수</th></tr></thead>
+        <div class="table-wrap" tabindex="0" role="group" aria-label="Wi-Fi 기록 표"><table class="grid">
+            <thead><tr><th>RFID 태그</th><th>측정 횟수</th><th>평균 신호 (dBm)</th><th>최저 신호</th><th>약한 신호 비율</th><th>끊김 횟수</th><th>AP 이동 횟수</th><th>연결된 AP 수</th></tr></thead>
             <tbody>
                 @foreach (var r in spots.Take(shownSpots))
                 {
                     <tr>
-                        <td class="mono small">@(r.Tag.Length == 0 ? "(태그 모름)" : r.Tag)</td>
+                        <td class="mono small">@(r.Tag.Length == 0 ? "위치 모름" : r.Tag)</td>
                         <td>@r.Samples.ToString("N0")</td>
-                        <td class="@Cls(r.AvgRssi)">@r.AvgRssi.ToString("0.0")</td>
-                        <td class="@Cls(r.MinRssi)">@r.MinRssi</td>
+                        <td class="@RssiLevel.Css(r.AvgRssi)">@r.AvgRssi.ToString("0.0")</td>
+                        <td class="@RssiLevel.Css(r.MinRssi)">@r.MinRssi</td>
                         <td class="@(r.WeakPercent >= 10 ? "warn-text" : "")">@r.WeakPercent.ToString("0.0")%</td>
                         <td class="@(r.Drops > 0 ? "bad-text" : "")">@r.Drops</td>
                         <td>@r.Roams</td>
@@ -71,28 +71,28 @@
                 }
             </tbody>
         </table></div>
-        @if (spots.Count > shownSpots) { <button @onclick="() => shownSpots += 30">더 보기 (@(spots.Count - shownSpots)곳 더)</button> }
+        @if (spots.Count > shownSpots) { <button @onclick="() => shownSpots += 30">위치 더 보기 (@(spots.Count - shownSpots)곳)</button> }
     }
 </section>
 
 <section class="card">
-    <h2>최근 사건 <span class="muted small">끊김·AP 이동 · 최근 @events.Count 건</span></h2>
-    @if (events.Count == 0) { <div class="empty">사건이 없습니다.</div> }
+    <h2>끊김·AP 이동 기록 <span class="muted small">최근 @events.Count 건</span></h2>
+    @if (events.Count == 0) { <div class="empty">끊김·AP 이동 기록 없음</div> }
     else
     {
-        <div class="table-wrap"><table class="grid">
-            <thead><tr><th>시각</th><th>호기</th><th>종류</th><th>이전 AP</th><th>→ 현재 AP</th><th>채널</th><th>RSSI</th><th>태그</th></tr></thead>
+        <div class="table-wrap" tabindex="0" role="group" aria-label="Wi-Fi 기록 표"><table class="grid">
+            <thead><tr><th>시각</th><th>호기</th><th>종류</th><th>이전 AP</th><th>바뀐 AP</th><th>채널</th><th>신호 (dBm)</th><th>위치(RFID 태그)</th></tr></thead>
             <tbody>
                 @foreach (var e in events)
                 {
                     <tr>
                         <td>@e.At.ToLocalTime().ToString("MM-dd HH:mm:ss")</td>
                         <td>@e.Agv.ToString("D2")</td>
-                        <td class="@(e.Kind == WifiEventKind.Disconnect ? "bad-text" : "")">@(e.Kind == WifiEventKind.Disconnect ? "끊김" : "로밍")</td>
+                        <td class="@(e.Kind == WifiEventKind.Disconnect ? "bad-text" : "")">@(e.Kind == WifiEventKind.Disconnect ? "끊김" : "AP 이동")</td>
                         <td class="mono small">@e.FromBssid</td>
                         <td class="mono small">@e.ToBssid</td>
                         <td>@e.Channel</td>
-                        <td class="@Cls(e.Rssi)">@e.Rssi</td>
+                        <td class="@RssiLevel.Css(e.Rssi)">@e.Rssi</td>
                         <td class="mono small">@(e.Tag.Length == 0 ? "" : e.Tag)</td>
                     </tr>
                 }
@@ -136,5 +136,4 @@
         catch (Microsoft.Data.Sqlite.SqliteException) { /* DB 가 잠겼으면 이전 값을 유지 */ }
     }
 
-    static string Cls(double rssi) => rssi == 0 ? "" : rssi >= -60 ? "ok-text" : rssi >= -70 ? "" : rssi >= -75 ? "warn-text" : "bad-text";
 }

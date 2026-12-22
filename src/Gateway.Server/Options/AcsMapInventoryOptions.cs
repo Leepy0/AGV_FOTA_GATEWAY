@@ -17,10 +17,10 @@ public sealed class AcsMapInventoryOptions
     public string TapeBatteryField { get; set; } = "battery";
     public Dictionary<string, string> StatusLabels { get; set; } = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["-1"] = "offline",
-        ["0"] = "stop",
-        ["1"] = "run",
-        ["2"] = "err"
+        ["-1"] = "오프라인",
+        ["0"] = "정지",
+        ["1"] = "운행 중",
+        ["2"] = "오류"
     };
     public string AuthType { get; set; } = "None";
     public string? AuthValue { get; set; }

@@ -87,10 +87,16 @@ public sealed class CfgStore : BackgroundService
     /// <summary>수집된 사본의 최빈값으로 기준값을 만든다 (onlyAgvs 가 있으면 그 호기들만) → 만든 항목 수</summary>
     public int SetBaselineFromFleet(IEnumerable<int>? onlyAgvs = null)
     {
-        var set = onlyAgvs?.ToHashSet();
-        var common = CfgDrift.MostCommon(Snapshots().Where(e => set is null || set.Contains(e.Agv)).Select(e => e.Snapshot));
+        var common = MostCommonValues(onlyAgvs);
         SetBaseline(common);
         return common.Count;
+    }
+
+    /// <summary>호기에서 읽어 둔 설정의 항목별 최빈값 (저장하지 않음 — 화면이 입력칸에 넣고 운용자가 확인한 뒤 저장)</summary>
+    public IReadOnlyDictionary<string, string> MostCommonValues(IEnumerable<int>? onlyAgvs = null)
+    {
+        var set = onlyAgvs?.ToHashSet();
+        return CfgDrift.MostCommon(Snapshots().Where(e => set is null || set.Contains(e.Agv)).Select(e => e.Snapshot));
     }
 
     // ───── 수집 ─────
@@ -103,10 +109,10 @@ public sealed class CfgStore : BackgroundService
         var snap = CfgSnapshot.Parse(reply.Text!);
         if (snap is null)
             return new(false, reply.Text!.StartsWith("{\"err\"", StringComparison.Ordinal)
-                ? $"브리지가 오류를 돌려줌: {reply.Text}"
+                ? $"브리지가 오류 응답: {Short(reply.Text!)}"
                 : reply.Text!.TrimStart().StartsWith('{')
-                    ? $"응답 형식을 읽지 못함 (cfg 항목 없음): {Short(reply.Text!)}"
-                    : $"cfg json 을 지원하지 않는 펌웨어 (브리지 0.6.0 이상 필요): {Short(reply.Text!)}");
+                    ? "브리지 응답 형식 오류 (설정 항목 없음)"
+                    : "설정 읽기 미지원 브리지 — 브리지 펌웨어 0.6.0 이상 필요");
         var e = new CfgEntry(agv, DateTime.UtcNow, snap);
         lock (_lock) _snaps[agv] = e;
         try
@@ -116,7 +122,7 @@ public sealed class CfgStore : BackgroundService
         }
         catch (Exception ex) { _log.LogWarning("설정 사본 저장 실패 ({Agv:D2}): {Msg}", agv, ex.Message); }
         Notify();
-        return new(true, "수집함", snap);
+        return new(true, "설정 읽기 완료", snap);
     }
 
     /// <summary>호기들을 한 번에 몇 대씩 읽는다 → (성공, 실패) 수</summary>

@@ -10,11 +10,11 @@
 .side ::deep a .ic { width: 22px; height: 22px; border-radius: 6px; background: var(--fill); display: grid; place-items: center; font-size: 12px; color: var(--side-muted); flex: none; }
 .side ::deep a:hover { background: var(--side-hover); }
 .side ::deep a.active { background: var(--pri); color: var(--on-pri); }
-.side ::deep a.active .ic { background: rgba(255, 255, 255, .25); color: #fff; }
+.side ::deep a.active .ic { background: rgba(128, 128, 128, .35); color: inherit; }
 .side ::deep a:focus-visible { outline: 2px solid var(--pri); outline-offset: 2px; }
 .side ::deep .nav-badge { float: none; margin-left: auto; background: transparent; color: var(--side-muted); font-size: 13px; padding: 0; }
-.side ::deep a.active .nav-badge { color: rgba(255, 255, 255, .85); }
-.side ::deep .nav-badge.warn { background: #ff9500; color: #fff; font-weight: 600; padding: 1px 8px; font-size: var(--fs-sm); }
+.side ::deep a.active .nav-badge { color: inherit; }
+.side ::deep .nav-badge.warn, .side ::deep a.active .nav-badge.warn { background: var(--alert); color: var(--on-alert); font-weight: 600; padding: 1px 8px; font-size: var(--fs-sm); }
 .side .foot { margin-top: auto; padding: 14px 10px 0; font-size: var(--fs-sm); color: var(--side-muted); line-height: 1.7; border-top: 1px solid var(--line); }
 .content { flex: 1; padding: 34px 44px 48px; min-width: 0; max-width: 1280px; }
 
@@ -30,11 +30,11 @@
     .content { padding: var(--s4); padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
     h1 { font-size: 30px; }
     /* 탭 바: 반투명, 활성 탭은 파란 글자 */
-    .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--side); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-top: 1px solid var(--line); padding: 0 var(--s2) env(safe-area-inset-bottom); }
+    .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--bg); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-top: 1px solid var(--line); padding: 0 var(--s2) env(safe-area-inset-bottom); }
     .tabbar ::deep a, .tabbar .tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--s1); min-height: 56px; padding: 0 var(--s2); color: var(--side-muted); text-decoration: none; text-align: center; background: transparent; border: 0; border-radius: 0; font-size: 13px; font-weight: 500; white-space: nowrap; }
     .tabbar ::deep a .ic { display: none; }
     .tabbar ::deep a.active, .tabbar .tab.on { color: var(--pri); font-weight: 600; background: transparent; }
-    .tabbar ::deep .nav-badge { float: none; background: #ff9500; color: #fff; }
+    .tabbar ::deep .nav-badge { float: none; background: var(--alert); color: var(--on-alert); }
     .sheet-bg { display: block; position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .35); backdrop-filter: blur(6px); }
     /* 시트: 둥근 위쪽 모서리, 그룹 목록 */
     .sheet { display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); z-index: 25; background: var(--card); border-radius: 20px 20px 0 0; padding: var(--s2) 0; max-height: 70vh; overflow: auto; }

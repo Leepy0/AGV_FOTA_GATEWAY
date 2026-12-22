@@ -410,7 +410,7 @@ public sealed class BridgeUdpService : BackgroundService, IAgvLink, ICfgChannel
     public async Task<CfgReply> RequestCfgAsync(int agv, string cmd, TimeSpan timeout, CancellationToken ct = default)
     {
         var a = _reg.Get(agv);
-        if (a is null || a.EndPoint is null) return new(null, "호기 주소를 모릅니다 (heartbeat 없음)");
+        if (a is null || a.EndPoint is null) return new(null, "호기 통신 주소 없음 (상태 신호 미수신)");
         if (!a.Online(_opt.OfflineAfterSec)) return new(null, "오프라인");
         if (a.InConflict(_opt.OfflineAfterSec)) return new(null, "호기 번호 충돌 중");
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -419,7 +419,7 @@ public sealed class BridgeUdpService : BackgroundService, IAgvLink, ICfgChannel
         if (!sent)
         {
             if (key is { } k0) _cfgWait.TryRemove(k0, out _);
-            return new(null, "보내지 못했습니다 (주소·충돌·길이 한도)");
+            return new(null, "보내지 못함 (주소·충돌·길이 한도)");
         }
         try
         {

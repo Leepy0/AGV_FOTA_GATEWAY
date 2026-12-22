@@ -27,7 +27,7 @@ public sealed class EspOtaClient
         using var sub = _link.Subscribe(agv);
         var w = new Watch(_status(agv));
         var before = w.Before?.Fw ?? "?";
-        if (!_link.SendOtaStart(agv, url)) throw new EspOtaException("브리지 endpoint 없음");
+        if (!_link.SendOtaStart(agv, url)) throw new EspOtaException("브리지 통신 주소 없음");
         progress?.Invoke($"OTA_START {url} (현재 fw {before})");
 
         // 1. 다운로드 결과 — OTA_RESULT done, 또는 done 이 유실됐으면 heartbeat 의 재부팅 흔적
@@ -77,7 +77,7 @@ public sealed class EspOtaClient
                     if (s0.Ota != "pending" && w.SamePart(s0))
                         throw new EspOtaException($"OTA 중 브리지가 재부팅됨 (done 보고 없음) — 이전 펌웨어 그대로 (fw {s0.Fw}, part {s0.Part})");
                     st = s0;
-                    progress?.Invoke("재부팅 확인 — OTA_RESULT done 미수신, heartbeat 로 판정");
+                    progress?.Invoke("재부팅 확인 — OTA_RESULT done 미수신, 상태 신호로 판정");
                     break;
                 }
             }
@@ -103,11 +103,11 @@ public sealed class EspOtaClient
                 var s = w.Next(_status(agv));
                 if (s is not null && (w.Rebooted || w.NewFirmware(s))) { st = s; break; }
                 if (DateTime.UtcNow - t1 >= _t.EspReboot)
-                    throw new EspOtaException($"재부팅 후 heartbeat 확인 안 됨 ({Sec(_t.EspReboot)}) — 새 펌웨어가 미확정(pending)이면 부팅 180초 뒤 이전 펌웨어로 롤백됨");
+                    throw new EspOtaException($"재부팅 후 상태 신호 확인 안 됨 ({Sec(_t.EspReboot)}) — 새 펌웨어가 미확정(pending)이면 부팅 180초 뒤 이전 펌웨어로 자동 복귀");
             }
         }
         if (st.Ota != "pending" && w.SamePart(st))
-            throw new EspOtaException($"재부팅했지만 이전 슬롯({st.Part}) 그대로 — 새 펌웨어 기동 실패로 롤백됨 (fw {st.Fw})");
+            throw new EspOtaException($"재부팅했지만 이전 슬롯({st.Part}) 그대로 — 새 펌웨어 기동 실패로 자동 복귀 (fw {st.Fw})");
 
         // 3. pending 이면 valid 가 될 때까지 PING 반복 (한 번만 보내면 UDP 유실 한 번에 실패 → 180초 뒤 롤백)
         if (st.Ota == "pending")
@@ -122,7 +122,7 @@ public sealed class EspOtaClient
                 var s = _status(agv);
                 if (s is not null && s.Ota == "valid") { st = s; break; }
                 if (DateTime.UtcNow - t2 >= _t.EspConfirm)
-                    throw new EspOtaException($"확정(valid) 안 됨 ({Sec(_t.EspConfirm)}, PING {pings}회) — 부팅 180초 안에 호기 현황에서 PING 하면 확정됨, 재부팅하면 롤백됨");
+                    throw new EspOtaException($"확정(valid) 안 됨 ({Sec(_t.EspConfirm)}, PING {pings}회) — 부팅 180초 안에 서버 확인 신호(PING)를 받아야 확정, 그 전에 재부팅하면 이전 펌웨어로 복귀");
             }
             progress?.Invoke($"확정 (PING {pings}회)");
         }

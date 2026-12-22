@@ -49,7 +49,7 @@ public sealed class UpdateService : BackgroundService
     public string? Commit { get; }
     /// <summary>release · dev · local</summary>
     public string Channel { get; }
-    public string ChannelName => Channel switch { "release" => "정식 배포", "dev" => "테스트 빌드", _ => "로컬 빌드" };
+    public string ChannelName => Channel switch { "release" => "정식 배포", "dev" => "테스트 빌드", _ => "개발용 빌드" };
     public bool CanSelfUpdate => Channel is "release" or "dev" && OperatingSystem.IsWindows();
     public UpdateStage Stage { get; private set; }
     public UpdateInfo? Latest { get; private set; }
@@ -103,7 +103,7 @@ public sealed class UpdateService : BackgroundService
         try { ProxyText = UpdateProxy.Apply(handler, _opt.Proxy, _opt.ProxyUser, _opt.ProxyPassword).Text; }
         catch (ArgumentException e)
         {
-            ProxyError = e.Message + " — 고칠 때까지 시스템 설정으로 확인합니다";
+            ProxyError = e.Message + " — 고칠 때까지 시스템 설정으로 확인함";
             ProxyText = UpdateProxy.Apply(handler, "", "", "").Text;
             _log.LogError("update proxy: {Msg}", e.Message);
         }
@@ -117,9 +117,9 @@ public sealed class UpdateService : BackgroundService
             bool system = IsLocalSystem();
             // 0.2.x 배치는 서비스를 일반 SYSTEM 프로세스로 다시 띄웠다 — 그대로 console 모드로 두면 업데이트마다 SCM 밖에 머문다
             _runAsService = system;
-            OutsideScmWarning = $"Windows 서비스 '{_opt.ServiceName}' 로 등록된 exe 가 서비스 관리자(SCM) 밖에서 실행 중입니다 — 멈춰도 자동 재시작되지 않습니다. "
-                              + $"관리자 명령 창에서 taskkill /f /im AgvFotaGateway.exe 후 sc start {_opt.ServiceName} 로 서비스로 되돌리세요"
-                              + (system ? " (다음 서버 업데이트·되돌리기도 서비스로 다시 시작합니다)." : ".");
+            OutsideScmWarning = $"Windows 서비스 '{_opt.ServiceName}' 로 등록된 exe 가 서비스 관리자(SCM) 밖에서 실행 중 — 멈춰도 자동 재시작 안 됨. "
+                              + $"관리자 명령 창에서 taskkill /f /im AgvFotaGateway.exe 후 sc start {_opt.ServiceName} 로 서비스로 되돌리기"
+                              + (system ? " (다음 서버 업데이트·되돌리기도 서비스로 다시 시작함)." : ".");
             _log.LogWarning("SCM 밖에서 실행 중: {Msg}", OutsideScmWarning);
         }
     }
@@ -193,7 +193,7 @@ public sealed class UpdateService : BackgroundService
         UpdateInfo? info = null;
         Exception? first = null;
         if (!UpdateFeed.IsAllowedSource(BaseUrl) || !UpdateFeed.IsAllowedSource(ManifestUrl))
-            first = new InvalidOperationException($"허용되지 않은 업데이트 주소 ({ManifestUrl}) — https://github.com 저장소 주소만 됩니다 (Update.BaseUrl · ManifestUrl)");
+            first = new InvalidOperationException($"허용되지 않은 업데이트 주소 ({ManifestUrl}) — https://github.com 저장소 주소만 됨 (Update.BaseUrl · ManifestUrl)");
         else
             foreach (var source in new Func<CancellationToken, Task<UpdateInfo?>>[] { FromManifestAsync, FromRedirectAsync, FromApiAsync })
             {
@@ -209,17 +209,17 @@ public sealed class UpdateService : BackgroundService
                 : "확인 실패: " + first.Message;
             if (ProxyError is not null) why += " · " + ProxyError;
             else if (first is HttpRequestException or TaskCanceledException && _runAsService && string.IsNullOrWhiteSpace(_opt.Proxy))
-                why += " — 서비스(SYSTEM 계정)는 로그인 사용자의 프록시 설정·로그인 인증을 쓰지 않습니다. start.bat 으로는 확인되면 appsettings.json 의 Update.Proxy 에 사내 프록시를 적으세요 (DEPLOY.md 9-2)";
+                why += " — 서비스(SYSTEM 계정)는 로그인 사용자의 프록시 설정·로그인 인증을 쓰지 않음. start.bat 으로는 확인되는 경우 appsettings.json 의 Update.Proxy 에 사내 프록시 입력 (DEPLOY.md 9-2)";
             // 받아 둔 업데이트는 확인이 실패해도 그대로 적용할 수 있다
             if (HasStaged) Set(UpdateStage.Ready, $"{why} — 받아 둔 {StagedTag} 은(는) 적용 가능");
             else Set(UpdateStage.Error, why);
             return null;
         }
         Latest = info;
-        if (!UpdateFeed.IsNewer(info.Version, Current)) { Set(UpdateStage.UpToDate, $"최신 버전입니다 ({CurrentText}, {ChannelName})"); return null; }
+        if (!UpdateFeed.IsNewer(info.Version, Current)) { Set(UpdateStage.UpToDate, $"최신 버전 ({CurrentText}, {ChannelName})"); return null; }
         if (HasStaged && StagedTag == info.Tag) { Set(UpdateStage.Ready, $"{info.Tag} 받아 둠 — 적용 대기"); return info; }
         Set(UpdateStage.Available, $"새 버전 {info.Tag} ({info.AssetName}, {info.Size / 1024 / 1024}MB){(info.Sha256 is null ? " · SHA-256 정보 없음" : "")}"
-                                   + (HasStaged ? $" · 받아 둔 {StagedTag} 대신 새 버전을 받으세요" : ""));
+                                   + (HasStaged ? $" · 받아 둔 {StagedTag} 대신 새 버전을 받기" : ""));
         return info;
     }
 
@@ -302,7 +302,7 @@ public sealed class UpdateService : BackgroundService
             catch { TryDelete(part); throw; }
             string actual;
             await using (var fs = File.OpenRead(part)) actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant();   // 닫은 뒤 이동 (Windows 공유 위반 방지)
-            if (actual != expected) { TryDelete(part); throw new InvalidOperationException("받은 파일이 손상됨 (SHA-256 불일치) — 다시 받으세요"); }
+            if (actual != expected) { TryDelete(part); throw new InvalidOperationException("받은 파일이 손상됨 (SHA-256 불일치) — 다시 받기"); }
             File.Move(part, zip, true);
 
             var stage = Path.Combine(_dir, info.Tag);
@@ -313,7 +313,7 @@ public sealed class UpdateService : BackgroundService
             StagedDir = Path.GetDirectoryName(exe)!;
             StagedTag = info.Tag;
             TryDelete(zip);
-            Set(UpdateStage.Ready, $"{info.Tag} 받음 (SHA-256 확인) — 적용하면 서비스가 재시작됩니다");
+            Set(UpdateStage.Ready, $"{info.Tag} 받음 (SHA-256 확인) — 적용하면 서비스가 재시작됨");
         }
         catch (OperationCanceledException) { Set(HasStaged ? UpdateStage.Ready : UpdateStage.Available, "받기 취소"); throw; }
         catch (Exception e)
@@ -327,11 +327,11 @@ public sealed class UpdateService : BackgroundService
     /// <summary>관리자가 웹에서 업로드한 Windows x64 배포 ZIP을 검증하고 기존 적용 경로에 스테이징한다.</summary>
     public async Task StageUploadedAsync(Stream source, string fileName, long declaredLength, CancellationToken ct = default)
     {
-        if (!CanSelfUpdate) throw new InvalidOperationException("Windows 정식/테스트 빌드에서만 서버 ZIP 업로드를 적용할 수 있습니다.");
-        if (!fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Windows x64 배포 ZIP 파일만 업로드할 수 있습니다.");
-        if (declaredLength <= 0 || declaredLength > 64L * 1024 * 1024) throw new InvalidOperationException("ZIP 크기는 1~64 MB여야 합니다.");
+        if (!CanSelfUpdate) throw new InvalidOperationException("Windows 정식/테스트 빌드에서만 서버 ZIP 업로드를 적용할 수 있음");
+        if (!fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Windows x64 배포 ZIP 파일만 업로드할 수 있음");
+        if (declaredLength <= 0 || declaredLength > 64L * 1024 * 1024) throw new InvalidOperationException("ZIP 크기는 1~64 MB여야 함");
         if (!Enter(UpdateStage.Downloading, "업로드한 서버 패키지 검증 중…", s => s is UpdateStage.Idle or UpdateStage.Error or UpdateStage.Ready or UpdateStage.Available or UpdateStage.UpToDate))
-            throw new InvalidOperationException("다른 업데이트 작업이 진행 중입니다.");
+            throw new InvalidOperationException("다른 업데이트 작업이 진행 중");
         string? zip = null;
         try
         {
@@ -340,18 +340,18 @@ public sealed class UpdateService : BackgroundService
             await using (var output = new FileStream(zip, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
             {
                 await source.CopyToAsync(output, ct);
-                if (output.Length > 64L * 1024 * 1024) throw new InvalidOperationException("업로드 파일이 64 MB를 초과합니다.");
+                if (output.Length > 64L * 1024 * 1024) throw new InvalidOperationException("업로드 파일이 64 MB를 초과함");
             }
             string hash;
             await using (var input = File.OpenRead(zip)) hash = Convert.ToHexString(await SHA256.HashDataAsync(input, ct)).ToLowerInvariant();
             var stageRoot = Path.Combine(_dir, "v-upload-" + Guid.NewGuid().ToString("N"));
             ZipFile.ExtractToDirectory(zip, stageRoot); // .NET 경로 탈출(Zip Slip) 검사를 적용한다
             var exe = Directory.GetFiles(stageRoot, "AgvFotaGateway.exe", SearchOption.AllDirectories).FirstOrDefault();
-            if (exe is null) { Directory.Delete(stageRoot, true); throw new InvalidOperationException("ZIP에 AgvFotaGateway.exe가 없습니다."); }
+            if (exe is null) { Directory.Delete(stageRoot, true); throw new InvalidOperationException("ZIP에 AgvFotaGateway.exe가 없음"); }
             var rawVersion = FileVersionInfo.GetVersionInfo(exe).ProductVersion?.Split('+')[0];
             var version = UpdateFeed.ParseVersion(rawVersion);
-            if (version is null) { Directory.Delete(stageRoot, true); throw new InvalidOperationException("실행 파일에서 유효한 제품 버전을 읽지 못했습니다."); }
-            if (version <= Current) { Directory.Delete(stageRoot, true); throw new InvalidOperationException($"업로드 버전 {version.ToString(3)}은 현재 버전 {CurrentText}보다 새 버전이 아닙니다."); }
+            if (version is null) { Directory.Delete(stageRoot, true); throw new InvalidOperationException("실행 파일에서 유효한 제품 버전을 읽지 못함"); }
+            if (version <= Current) { Directory.Delete(stageRoot, true); throw new InvalidOperationException($"업로드 버전 {version.ToString(3)}은 현재 버전 {CurrentText}보다 새 버전이 아님"); }
             var tag = "v" + version.ToString(3);
             var finalStage = Path.Combine(_dir, tag);
             if (Directory.Exists(finalStage)) Directory.Delete(finalStage, true);
@@ -377,12 +377,12 @@ public sealed class UpdateService : BackgroundService
         lock (_gate)
         {
             if (Stage != UpdateStage.Ready || !HasStaged) return;
-            if (!CanSelfUpdate) { Set(UpdateStage.Ready, Channel == "local" ? "로컬 빌드는 자동 교체하지 않음 (bin 폴더)" : "자동 교체는 Windows 에서만"); return; }
-            if (!HoldJobs()) { Set(UpdateStage.Ready, "배포 작업이 실행 중 — 끝난 뒤 적용하세요"); return; }
+            if (!CanSelfUpdate) { Set(UpdateStage.Ready, Channel == "local" ? "개발용 빌드는 자동 교체하지 않음 (bin 폴더)" : "자동 교체는 Windows 에서만"); return; }
+            if (!HoldJobs()) { Set(UpdateStage.Ready, "배포 작업이 실행 중 — 끝난 뒤 적용"); return; }
             tag = StagedTag!; dir = StagedDir!;
             Stage = UpdateStage.Applying;   // 배치 시작 확인 동안 확인·받기·되돌리기가 끼어들지 않게
         }
-        if (!await RunBatchAsync("apply", dir, tag, UpdateFeed.ParseVersion(tag)?.ToString(3), $"{tag} 적용 중 — 서비스가 재시작됩니다 (약 10초)", UpdateStage.Ready))
+        if (!await RunBatchAsync("apply", dir, tag, UpdateFeed.ParseVersion(tag)?.ToString(3), $"{tag} 적용 중 — 서비스가 재시작됨 (약 10초)", UpdateStage.Ready))
             _jobs.HoldNewJobs = false;
     }
 
@@ -404,11 +404,11 @@ public sealed class UpdateService : BackgroundService
         {
             if (Stage is UpdateStage.Applying or UpdateStage.Checking or UpdateStage.Downloading || OldVersionText is not { } o) return;
             if (!CanSelfUpdate) { Add("되돌리기는 Windows 정식/테스트 빌드에서만"); return; }
-            if (!HoldJobs()) { Add("배포 작업이 실행 중 — 끝난 뒤 되돌리세요"); return; }
+            if (!HoldJobs()) { Add("배포 작업이 실행 중 — 끝난 뒤 되돌리기"); return; }
             old = o; prev = Stage;
             Stage = UpdateStage.Applying;
         }
-        if (!await RunBatchAsync("rollback", "", old, UpdateFeed.ParseVersion(old)?.ToString(3), $"{old} 로 되돌리는 중 — 서비스가 재시작됩니다", prev))
+        if (!await RunBatchAsync("rollback", "", old, UpdateFeed.ParseVersion(old)?.ToString(3), $"{old} 로 되돌리는 중 — 서비스가 재시작됨", prev))
             _jobs.HoldNewJobs = false;
         else
             try { File.WriteAllText(SkipAutoPath, "v" + CurrentText); } catch { }   // 되돌린 버전을 AutoApply 가 곧바로 다시 적용하지 않게
@@ -453,7 +453,7 @@ public sealed class UpdateService : BackgroundService
             using (Process.Start(psi)) { }
             Set(UpdateStage.Applying, "교체 배치 시작 확인 중…");
             if (!await SelfUpdateScript.WaitStartedAsync(_dir, BatchStartTimeout))
-                throw new InvalidOperationException($"교체 배치가 {BatchStartTimeout.TotalSeconds:0}초 안에 시작되지 않음 — 서버는 그대로 실행합니다 ({SelfUpdateScript.FileName}, apply.log 확인)");
+                throw new InvalidOperationException($"교체 배치가 {BatchStartTimeout.TotalSeconds:0}초 안에 시작되지 않음 — 서버는 그대로 실행함 ({SelfUpdateScript.FileName}, apply.log 확인)");
             Set(UpdateStage.Applying, msg);
             _log.LogWarning("update {Mode}: {Tag} ({Args})", mode, tag, args);
             _ = Task.Delay(1500).ContinueWith(_ => _life.StopApplication());

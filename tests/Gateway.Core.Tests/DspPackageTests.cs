@@ -112,7 +112,7 @@ public class DspPackageTests
     {
         var p = Ok(new Parts { Map = Encoding.Latin1.GetBytes(DspPackageBuilder.Map("AGV_Main.out", T + 12345)), LinkCheck = "skipped" }.Zip());
         Assert.Equal("skipped", p.LinkCheck);
-        Assert.Contains(p.Warnings, w => w.Contains("건너뛰"));
+        Assert.Contains(p.Warnings, w => w.Contains("건너뜀"));
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public class DspPackageTests
     public void Missing_entry(string drop, string what)
     {
         var e = Err(new Parts { Entries = l => l.Where(x => x.name != drop).ToList() }.Zip());
-        Assert.Contains($"{what} 이 없습니다", e);
+        Assert.Contains($"{what} 이 없음", e);
         Assert.Contains("dsp_pack.py bundle", e);
     }
 
@@ -184,17 +184,17 @@ public class DspPackageTests
     public void Bad_entry_name(string name)
     {
         var e = Err(new Parts { Entries = l => l.Select(x => x.name == "AGV_Main.map" ? (name, x.data) : x).ToList() }.Zip());
-        Assert.Contains("규칙에 맞지 않습니다", e);
+        Assert.Contains("규칙에 맞지 않음", e);
     }
 
     [Fact]
     public void Directory_entry_is_rejected() =>
-        Assert.Contains("규칙에 맞지 않습니다", Err(new Parts { Entries = l => [.. l, ("dir/", Array.Empty<byte>())] }.Zip()));
+        Assert.Contains("규칙에 맞지 않음", Err(new Parts { Entries = l => [.. l, ("dir/", Array.Empty<byte>())] }.Zip()));
 
     [Fact]
     public void Sha_or_size_mismatch()
     {
-        Assert.Contains("SHA-256 이 manifest 와 다릅니다", Err(new Parts { Edit = m => m["files"]!["out"]!["sha256"] = new string('0', 64) }.Zip()));
+        Assert.Contains("SHA-256 이 manifest 와 다름", Err(new Parts { Edit = m => m["files"]!["out"]!["sha256"] = new string('0', 64) }.Zip()));
         Assert.Contains("크기", Err(new Parts { Edit = m => m["files"]!["map"]!["size"] = 1 }.Zip()));
         // manifest 를 만든 뒤 .out 내용이 바뀜 (같은 크기)
         var p = new Parts();
@@ -251,27 +251,27 @@ public class DspPackageTests
 
     [Fact]
     public void Elf_for_other_machine_is_rejected() =>
-        Assert.Contains("C2000 .out 이 아닙니다", Err(new Parts { Out = DspPackageBuilder.ElfOut(machine: 40), LinkCheck = "name" }.Zip()));
+        Assert.Contains("C2000 .out 이 아님", Err(new Parts { Out = DspPackageBuilder.ElfOut(machine: 40), LinkCheck = "name" }.Zip()));
 
     [Fact]
     public void Elf64_is_rejected()
     {
         var b = DspPackageBuilder.ElfOut();
         b[4] = 2;
-        Assert.Contains("C2000 .out 이 아닙니다", Err(new Parts { Out = b, LinkCheck = "name" }.Zip()));
+        Assert.Contains("C2000 .out 이 아님", Err(new Parts { Out = b, LinkCheck = "name" }.Zip()));
     }
 
     [Fact]
     public void Non_ti_out_is_rejected()
     {
-        Assert.Contains("TI .out(COFF/ELF) 이 아닙니다", Err(new Parts { Out = Enumerable.Repeat((byte)0x55, 64).ToArray() }.Zip()));
+        Assert.Contains("TI .out(COFF/ELF) 이 아님", Err(new Parts { Out = Enumerable.Repeat((byte)0x55, 64).ToArray() }.Zip()));
         Assert.Contains("22바이트", Err(new Parts { Out = DspPackageBuilder.CoffOut(T)[..21] }.Zip()));
     }
 
     [Fact]
     public void Map_without_output_file_name_or_with_nul_is_rejected()
     {
-        Assert.Contains("CCS 링커 맵이 아닙니다", Err(new Parts { Map = "just some text\n"u8.ToArray() }.Zip()));
+        Assert.Contains("CCS 링커 맵이 아님", Err(new Parts { Map = "just some text\n"u8.ToArray() }.Zip()));
         var nul = new Parts().Map.Concat(new byte[] { 0 }).ToArray();
         Assert.Contains("NUL", Err(new Parts { Map = nul }.Zip()));
     }
@@ -281,7 +281,7 @@ public class DspPackageTests
     [InlineData(100)]
     [InlineData(15 * 3600)]      // ±14시간 밖
     public void Link_time_mismatch_is_rejected(int tz) =>
-        Assert.Contains("링크 시각이 다릅니다", Err(DspPackageBuilder.Build(Golden(), tzOffsetSec: tz)));
+        Assert.Contains("링크 시각이 다름", Err(DspPackageBuilder.Build(Golden(), tzOffsetSec: tz)));
 
     [Fact]
     public void Name_mismatch_is_rejected_when_time_is_unavailable()
