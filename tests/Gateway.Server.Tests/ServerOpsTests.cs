@@ -215,7 +215,7 @@ public class BridgeUdpOpsTests
         var (svc, bridge, server) = await OpsKit.StartAsync(reg);
         try
         {
-            Assert.Contains("모릅니다", (await svc.RequestCfgAsync(9, "stat", TimeSpan.FromMilliseconds(200))).Error);
+            Assert.Contains("통신 주소 없음", (await svc.RequestCfgAsync(9, "stat", TimeSpan.FromMilliseconds(200))).Error);
             await OpsKit.SendAsync(bridge, server, BridgePacket.Status, 7, 1, OpsKit.Heartbeat(BridgeClock.NowUnixMs(), 3));
             await OpsKit.WaitOnlineAsync(reg, 7);
             var silent = await svc.RequestCfgAsync(7, "stat", TimeSpan.FromMilliseconds(300));       // 가짜 브리지가 답하지 않음

@@ -631,7 +631,7 @@ public class JobServiceTests
         var legacy = k.AddNoPackageDsp("1.0.3");
         Assert.False(legacy.HasPackage);
         var ex = Assert.Throws<InvalidOperationException>(() => k.Svc.Create("", legacy.Id, [7], null, true, ApplyMode.Immediate));
-        Assert.Equal("원본(.out·.map) 패키지가 없는 펌웨어는 배포할 수 없습니다 — 패키지로 다시 올리세요", ex.Message);
+        Assert.Equal("빌드 원본(.out·.map) 없는 펌웨어는 배포 불가 — 같은 버전을 패키지(.dsppkg)로 다시 올리기", ex.Message);
         Assert.Empty(k.Svc.List());
         // 복구 적용도 마찬가지
         Assert.Throws<InvalidOperationException>(() => k.Svc.Create("", legacy.Id, [7], null, true, ApplyMode.Immediate, null, true));
@@ -761,7 +761,7 @@ public class JobServiceTests
         var j = k.Svc.Create("", fw.Id, [7], null, true, ApplyMode.Immediate);
         await k.TickAndWaitAsync();
         Assert.Equal(TargetState.Failed, j.Results[0].State);
-        Assert.Contains("패키지 URL", j.Results[0].Message);
+        Assert.Contains("패키지 받기 주소", j.Results[0].Message);
         Assert.Contains("199자", j.Results[0].Message);
         Assert.Empty(k.Link.Sent);
     }

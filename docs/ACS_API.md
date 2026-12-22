@@ -93,7 +93,7 @@ curl -X POST localhost:8080/api/acs/push
 | `Gateway.Server/Options/AcsInventoryOptions.cs` | `appsettings.json` 의 `AcsInventory` 섹션 (주소·인증·주기·필드 매핑) |
 | `Gateway.Server/Services/AcsInventoryPullService.cs` | 주기 GET → 해석 → 저장소 반영. 미리보기(저장 없이 해석) |
 | `Gateway.Server/Services/AgvGroupStore.cs` | SQLite `data/gateway.db` 의 `agv_groups` 표 (예전 `agv_groups.json` 은 첫 실행 때 자동 이전). 출처 acs / manual / import |
-| 화면 **구역** (`/groups`) | 트리, 호기 표, 직접 입력, CSV 가져오기·내려받기, ACS 미리보기·지금 받기, "이 호기들에 배포" |
+| 화면 **구역** (`/groups`) | 트리, 호기 표, 직접 입력, CSV 가져오기·내려받기, ACS 미리보기·지금 받기, "이 구역 호기에 펌웨어 배포" |
 | 화면 **배포 작업** | 구역 단계별 선택 → 그 아래 호기 전부 대상에 추가 (`/jobs?group=경로` 로도 진입) |
 | 화면 **호기 현황** | 구역 열, 구역 필터 (`/?group=경로`) |
 
@@ -125,8 +125,8 @@ ACS 응답을 받으면 아래 순서로 판단합니다(`AcsInventoryPullServic
 | 정상 | 아래 정책대로 반영. 결과 예 `HTTP 200 · 8건 중 8대 해석 · 변경 0 · 삭제 0` |
 
 - 실패하면 실패 횟수를 올리고 1분, 2분, 4분, 8분 간격으로 다시 시도합니다(주기보다 길어지지 않음). 소속은 바꾸지도 지우지도 않습니다.
-- "응답 미리보기" 에도 `반영 안 됨: 이유` 가 보입니다.
-- **대량 삭제 보류**: `RemoveMissing=true` 여도 ACS 목록에서 빠진 `acs` 출처 호기가 **2대 이상이면서 현재 `acs` 출처의 절반 이상**이면 지우지 않습니다. 결과에 `삭제 보류 N` 이 붙고, 구역 화면 노란 배너·서비스 로그에 `ACS 목록에서 acs 출처 N대가 한 번에 빠져 삭제 보류 (…) — 의도한 것이면 구역 화면에서 직접 삭제` 가 남습니다.
+- "받아올 내용 미리보기" 에도 `반영 안 됨: 이유` 가 보입니다.
+- **대량 삭제 보류**: `RemoveMissing=true` 여도 ACS 목록에서 빠진 `acs` 출처 호기가 **2대 이상이면서 현재 `acs` 출처의 절반 이상**이면 지우지 않습니다. 결과에 `삭제 보류 N` 이 붙고, 구역 화면 노란 배너·서비스 로그에 `ACS 목록에서 acs 출처 N대가 한 번에 빠져 삭제 보류 (…) — 실제로 뺀 호기면 구역 화면에서 직접 삭제` 가 남습니다.
 - 반영은 한 DB 트랜잭션입니다. 실패하면 하나도 바뀌지 않습니다.
 
 ## 월요일 스키마 반영
@@ -134,13 +134,13 @@ ACS 응답을 받으면 아래 순서로 판단합니다(`AcsInventoryPullServic
 1. 대개 `appsettings.json` 의 `AcsInventory` 만 고치면 됩니다: `BaseUrl`, `Path`, `AuthType`/`AuthValue`, `Fields.*`.
 2. 구조가 호기별 목록이 아니면(예: 구역별로 호기 배열이 들어 있음) `AcsInventoryMapper.Parse` 를 고칩니다. 테스트는 `AgvGroupTests`.
 3. 반영 정책: `OverrideManual=false` 면 화면·CSV 로 넣은 값은 ACS 가 덮지 않음. `RemoveMissing=true` 면 ACS 목록에서 빠진 (acs 출처) 호기는 삭제(한 번에 절반 이상이 빠지면 보류).
-4. 먼저 `Enabled=false` 인 채 "응답 미리보기" 로 `반영 안 됨` 이 없는지 봅니다.
+4. 먼저 `Enabled=false` 인 채 "받아올 내용 미리보기" 로 `반영 안 됨` 이 없는지 봅니다.
 
 ## CSV
 
 - 형식: `agv,제품군,층,라인,공정,라우트[,이름]`. 첫 줄 머리글은 건너뛰고, 따옴표 밖에 탭이 있으면 탭 구분으로 읽습니다(엑셀 복사).
-- 내보내기(`GET /api/groups/export.csv`, 구역 화면 "CSV 내려받기")는 `=` `+` `-` `@` 탭·CR 로 시작하는 값 앞에 `'` 를 붙입니다. 엑셀에서 열 때 수식으로 실행되지 않게 하려는 것입니다. 쉼표·따옴표·탭·줄바꿈이 든 값은 큰따옴표로 묶습니다(`""` 이스케이프).
-- 가져오기(`POST /api/groups/import`, 구역 화면 "CSV 붙여넣기")는 그 `'` 를 떼고(뒤가 수식 첫 글자일 때만), 큰따옴표 안의 줄바꿈을 값으로 읽습니다.
+- 내보내기(`GET /api/groups/export.csv`, 구역 화면 "전체 구역 CSV 저장")는 `=` `+` `-` `@` 탭·CR 로 시작하는 값 앞에 `'` 를 붙입니다. 엑셀에서 열 때 수식으로 실행되지 않게 하려는 것입니다. 쉼표·따옴표·탭·줄바꿈이 든 값은 큰따옴표로 묶습니다(`""` 이스케이프).
+- 가져오기(`POST /api/groups/import`, 구역 화면 "CSV 로 여러 대 등록")는 그 `'` 를 떼고(뒤가 수식 첫 글자일 때만), 큰따옴표 안의 줄바꿈을 값으로 읽습니다.
   - 큰따옴표가 닫히지 않은 행은 `N행: 따옴표가 닫히지 않음` 오류로 그 행만 빼고, 다음 줄부터 다시 읽습니다.
   - 오류 행을 뺀 나머지는 한 트랜잭션으로 저장합니다. 저장에 실패하면 하나도 반영되지 않습니다. 응답은 `{ "imported": n, "errors": [...] }`.
 
@@ -161,7 +161,7 @@ curl -X PUT localhost:8080/api/agvs/7/group -H 'Content-Type: application/json' 
      -d '{"productFamily":"A제품","floor":"2F","line":"L1","process":"조립","route":"자재X"}'
 curl localhost:8080/api/groups                       # 트리
 curl "localhost:8080/api/groups/agvs?path=A제품%20/%202F"   # 경로 아래 호기
-# 2) ACS 주소·인증을 넣고 (Enabled 는 아직 false 여도 됨) 구역 화면 "응답 미리보기" 또는
+# 2) ACS 주소·인증을 넣고 (Enabled 는 아직 false 여도 됨) 구역 화면 "받아올 내용 미리보기" 또는
 curl -X POST localhost:8080/api/acs/inventory/preview
 # 3) 해석 결과가 맞으면 Enabled=true → 자동 반영. 수동: POST /api/acs/inventory/pull
 ```
@@ -182,8 +182,8 @@ TCP 소켓 규격은 아직 확인 전입니다(기본 `Gateway.Acs.Enabled=fals
 | 규칙 | 내용 |
 |---|---|
 | 상향 (AGV → ACS) | STX·ETX·BCC 가 모두 맞는 `E`·`A` 프레임만 넘김. 깨진 조각은 버리고 통신 로그·설정 화면에 수를 남김 |
-| 하향 `F`·`R` 차단 | ACS 가 보낸 프레임 중 종류가 `F`(메인보드 업데이트 진입·전송)·`R`(브리지용 응답)이면 메인보드로 넘기지 않고 버림. 서비스 로그에 10초에 한 번 `ACS 하향 F/R 프레임 버림 …`, 설정 화면 "하향 차단" 에 누적 수. Client·Server 모드 모두 |
-| 허용 IP (`AllowedRemotes`) | **Server 모드만**. 목록에 없는 IP 의 접속은 받자마자 닫고 기존 연결은 그대로 둠(설정 화면 "거부한 접속"). 비우면 모두 허용. IP 를 그대로 비교(CIDR·호스트명 없음, IPv4-mapped IPv6 는 IPv4 로). 해석되지 않는 항목은 기동 때 경고하고 무시, 항목이 있는데 하나도 해석되지 않으면 모두 거부 |
+| 하향 `F`·`R` 차단 | ACS 가 보낸 프레임 중 종류가 `F`(메인보드 업데이트 진입·전송)·`R`(브리지용 응답)이면 메인보드로 넘기지 않고 버림. 서비스 로그에 10초에 한 번 `ACS 하향 F/R 프레임 버림 …`, 설정 화면 "차단·유실" 에 누적 수. Client·Server 모드 모두 |
+| 허용 IP (`AllowedRemotes`) | **Server 모드만**. 목록에 없는 IP 의 접속은 받자마자 닫고 기존 연결은 그대로 둠(설정 화면 "허용 안 된 IP 접속 거부"). 비우면 모두 허용. IP 를 그대로 비교(CIDR·호스트명 없음, IPv4-mapped IPv6 는 IPv4 로). 해석되지 않는 항목은 기동 때 경고하고 무시, 항목이 있는데 하나도 해석되지 않으면 모두 거부 |
 | 연결 교체 | Server 모드는 리스너를 계속 열어 두고, 허용된 새 접속이 오면 기존 연결을 닫고 교체 (ACS PC 재부팅 뒤 반쯤 끊긴 연결이 남아도 다시 붙음) |
 | 끊김 감지 | 두 모드 모두 TCP keepalive(10초 무통신, 3초 간격, 3회) — FIN·RST 없이 사라진 상대를 약 20초 안에 알아챔. 보내기 실패도 연결 종료 |
 | 방화벽 | Server 모드로 켜고 `install-service.bat` 을 다시 실행하면 `AGV FOTA Gateway ACS TCP` 규칙(`Port`)을 만듦 |

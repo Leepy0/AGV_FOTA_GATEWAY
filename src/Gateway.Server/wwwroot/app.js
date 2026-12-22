@@ -9,7 +9,7 @@ window.gwConfirm = (text, okLabel, cancelLabel, danger) => new Promise(resolve =
     const h = document.createElement('h3'); h.textContent = lines.shift() || ''; body.append(h);
     for (const l of lines) {
         const d = document.createElement('div'); d.className = 'ln';
-        const m = /^([^:⚠]{1,8}): (.+)$/.exec(l);
+        const m = /^([^:⚠]{1,10}): (.+)$/.exec(l);
         if (l.startsWith('⚠')) { d.classList.add('warn'); d.textContent = l; }
         else if (m) { const k = document.createElement('span'); k.className = 'k'; k.textContent = m[1]; const v = document.createElement('span'); v.className = 'v'; v.textContent = m[2]; d.append(k, v); }
         else d.textContent = l;
@@ -33,3 +33,5 @@ window.gwTheme = () => {
     r.dataset.theme = n;
     try { localStorage.setItem('gw-theme', n); } catch (e) { }
 };
+// 화면 안의 위치로 이동 (작업 화면: 목록에서 '다시 배포'를 누르면 새 작업 칸으로)
+window.gwScrollTo = id => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -32,22 +32,22 @@ public static class BridgeErrors
             "boot_proto" => "부트로더 프로토콜 버전이 맞지 않음 — 부트로더 갱신 필요 (메인보드 앱은 그대로)",
             "esp_ota_busy" => "브리지 자체 업데이트(OTA) 진행 중이라 메인보드 적용 거부 — 브리지 OTA 가 끝난 뒤 다시",
             "mainboard_programming" => "브리지가 메인보드를 굽는 중이라 브리지 OTA 거부 — 메인보드 적용이 끝난 뒤 다시",
-            "mainboard_staging" => "브리지가 메인보드 이미지를 받는 중(스테이징)이라 브리지 OTA 거부 — 스테이징이 끝난 뒤 다시",
+            "mainboard_staging" => "브리지가 메인보드 펌웨어를 받는 중이라 브리지 업데이트 거부 — 받기가 끝난 뒤 다시 배포",
             "no_mem" => "브리지 메모리 부족으로 시작하지 못함 — 잠시 뒤 다시, 반복되면 브리지 재부팅",
             "busy" or "not_ready" => "브리지가 앞선 메인보드 명령을 처리 중 — 잠시 뒤 다시",
             "no_partition" or "nopart" => "브리지에 dspfw 파티션이 없음 — USB 로 한 번 전체 굽기 필요",
             // 패키지(.dsppkg) 보관 (브리지 0.9.0+): 메인보드 스테이징·적용마다 짝 패키지가 브리지에 있어야 한다
-            "no_pkg" => "브리지에 짝 패키지가 없거나 pkg_* 가 빠짐 — 브리지 0.9.0 이상과 게이트웨이 0.7.0 이상이 짝이어야 함. 적용 단계면 새 작업으로 다시 배포(스테이징부터)",
-            "pkg_nopart" => "브리지에 패키지(dsppkg) 파티션이 없음 — USB 로 파티션 표(16MB)를 다시 굽기 (호기 설정·스테이징 유지)",
+            "no_pkg" => "브리지에 짝 패키지가 없음 — 브리지 0.9.0 이상, 게이트웨이 0.7.0 이상인지 확인 후 새 작업으로 다시 배포",
+            "pkg_nopart" => "브리지에 패키지(dsppkg) 파티션이 없음 — USB 로 파티션 표(16MB)를 다시 굽기 (호기 설정·받아 둔 펌웨어 유지)",
             "pkg_too_big" => "패키지가 브리지 보관 한도(약 6MB)를 넘음 — .out·.map 크기를 줄여 dsp_pack.py bundle 로 다시 만들기",
             "pkg_size" => "브리지가 받은 패키지 크기가 pkg_size 와 다름 — 저장된 패키지 파일·네트워크 확인 후 다시 배포",
             "pkg_sha" => "브리지가 받은 패키지의 sha256 이 다름 — 전송 중 손상 또는 저장 파일 문제, 다시 배포 (반복되면 펌웨어를 지우고 다시 올리기)",
-            "pkg_url_host" => "패키지 URL 호스트가 브리지에 설정된 서버 IP 와 다름 — PublicBaseUrl 은 브리지 server IP 와 같은 IPv4 여야 함 (비우면 자동)",
-            "pkg_url_too_long" => "패키지 URL 이 브리지 한도를 넘음 — 패키지 파일명을 줄여 다시 올리기",
+            "pkg_url_host" => "패키지 받기 주소 호스트가 브리지에 설정된 서버 IP 와 다름 — PublicBaseUrl 은 브리지 server IP 와 같은 IPv4 여야 함 (비우면 자동)",
+            "pkg_url_too_long" => "패키지 받기 주소가 브리지 한도를 넘음 — 패키지 파일명을 줄여 다시 올리기",
             "pkg_http" => "브리지가 서버에서 패키지를 받지 못함 — 서버 HTTP 포트·방화벽·PublicBaseUrl 확인",
             _ when e.StartsWith("pkg_") => "브리지가 패키지(.dsppkg)를 받아 보관하지 못함 — 다시 배포, 반복되면 브리지 점검 (USB 로 파티션 표 다시 굽기)",
             "ver_mismatch" => "구운 뒤 메인보드 앱이 보고한 버전이 이미지와 다름",
-            "not_staged" => "브리지에 받아 둔(스테이징) 이미지가 없음 (브리지 재굽기·스테이징 중 재부팅 등) — 새 작업으로 다시 배포",
+            "not_staged" => "브리지에 받아 둔 펌웨어가 없음 (브리지 재굽기·받는 중 재부팅 등) — 새 작업으로 다시 배포",
             "job_mismatch" => "브리지에 받아 둔 이미지가 다른 작업의 것 (다른 작업이 덮어씀) — 새 작업으로 다시 배포",
             "erase" or "verify" or "write" or "write_timeout" or "program" or "verify_block" or "write_header" or "stage_read" => "메인보드 굽기 실패 — 새 작업으로 다시 배포 (앱이 지워졌으면 부트로더가 업데이트 모드에서 기다림)",
             _ when e.StartsWith("http_") || e.StartsWith("begin") || e.StartsWith("perform") => "브리지가 서버에서 파일을 받지 못함 — 서버 HTTP 포트·방화벽·PublicBaseUrl 확인",
@@ -148,7 +148,7 @@ public sealed class DspOtaClient : IDisposable
     {
         if (pkg.Problem() is { } bad) throw new DspOtaException(bad);
         var json = StartJson(url, img, pkg, job);
-        if (!_link.SendDspOtaStart(_agv, json)) throw new DspOtaException("브리지 endpoint 없음 (heartbeat 미수신)");
+        if (!_link.SendDspOtaStart(_agv, json)) throw new DspOtaException("브리지 통신 주소 없음 (상태 신호 미수신)");
         await WaitAsync(job, "staged", _t.DspStageIdleFor(pkg.Size), () => _link.SendDspOtaStart(_agv, json), null, progress, ct);
     }
 
@@ -161,7 +161,7 @@ public sealed class DspOtaClient : IDisposable
                                          string? expectedVersion = null, bool recover = false)
     {
         var json = recover ? $"{{\"job\":{job},\"recover\":1}}" : $"{{\"job\":{job}}}";
-        if (!_link.SendDspOtaApply(_agv, json)) throw new DspOtaException("브리지 endpoint 없음");
+        if (!_link.SendDspOtaApply(_agv, json)) throw new DspOtaException("브리지 통신 주소 없음");
         var r = await WaitAsync(job, "done", _t.DspApplyIdle, () => _link.SendDspOtaApply(_agv, json), expectedVersion, progress, ct);
         return r.Ver;
     }
@@ -178,7 +178,7 @@ public sealed class DspOtaClient : IDisposable
             if (DateTime.UtcNow - t0 >= timeout) break;
             await Task.Delay(_t.Poll, ct);
         }
-        throw new DspOtaException($"heartbeat 의 메인보드 버전이 {expected} 가 아님 (현재 {last?.Dsp ?? "?"})");
+        throw new DspOtaException($"상태 신호의 메인보드 버전이 {expected} 가 아님 (현재 {last?.Dsp ?? "?"})");
     }
 
     /// <summary>

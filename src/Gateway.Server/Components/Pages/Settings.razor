@@ -22,119 +22,145 @@
 
 <PageTitle>설정 · AGV FOTA</PageTitle>
 <h1>설정</h1>
-<p class="muted">현재 적용된 값 · 저장 후 서비스를 재시작하면 반영</p>
+<p class="muted">서버 설정 확인·변경 (관리자용) · 서버 주소와 설정 파일은 관리자 토큰 입력 후 표시</p>
 
 <section class="card">
-    <h2>설정 파일 편집</h2>
-    <p class="muted small">JSON 직접 편집 · 문법 오류는 저장 안 됨 · <code>********</code> 는 기존 값 유지 · 관리자 토큰 필요</p>
-    @if (!SettingsEditor.IsEditTokenConfigured) { <div class="msg err">⚠ 설정 편집 잠김 — 환경변수 <code>AGV_GATEWAY_SETTINGS_TOKEN</code> 설정 후 재시작</div> }
-    <div class="row-buttons">
-        <input type="password" placeholder="관리자 토큰" @bind="settingsToken" autocomplete="off" />
-        <button @onclick="AuthorizeSettings" disabled="@(!SettingsEditor.IsEditTokenConfigured)">권한 확인</button>
-        @if (settingsAuthorized) { <span class="muted">쓰기 권한 확인됨</span> }
-    </div>
-    <textarea class="mono json" @bind="settingsJson" spellcheck="false"></textarea>
+    <h2>관리자 확인</h2>
+    @if (!SettingsEditor.IsEditTokenConfigured) { <div class="msg err">⚠ 관리자 토큰 미설정 — 이 PC 의 환경변수 <code>AGV_GATEWAY_SETTINGS_TOKEN</code> 에 토큰 지정 후 서비스 재시작 필요</div> }
+    @if (settingsAuthorized)
+    {
+        <div class="row-buttons"><span class="msg" role="status">관리자 확인 완료</span> <button @onclick="Lock">잠그기</button></div>
+    }
+    else
+    {
+        <form class="row-buttons" @onsubmit="AuthorizeSettings" @onsubmit:preventDefault>
+            <label for="st-token">관리자 토큰</label>
+            <input id="st-token" type="password" @bind="settingsToken" autocomplete="off" />
+            <button type="submit" class="primary" disabled="@(!SettingsEditor.IsEditTokenConfigured)">확인</button>
+        </form>
+        @if (!string.IsNullOrWhiteSpace(settingsMessage)) { <div class="msg @(settingsError ? "err" : "")" role="status">@settingsMessage</div> }
+    }
+</section>
+
+@if (settingsAuthorized)
+{
+<section class="card">
+    <h2>설정 파일 편집 <span class="muted small">appsettings.json</span></h2>
+    <p class="help" id="json-h">저장만 하면 실행 중인 서비스에는 반영 안 됨, 재시작해야 반영 · 형식이 틀리면 저장 안 됨 · <code>********</code> 로 표시된 비밀값은 그대로 두면 기존 값 유지</p>
+    <textarea class="mono json" @bind="settingsJson" spellcheck="false" aria-label="설정 파일 내용 (JSON)" aria-describedby="json-h"></textarea>
     @if (!string.IsNullOrWhiteSpace(settingsMessage)) { <div class="msg @(settingsError ? "err" : "")" role="status">@settingsMessage</div> }
     <div class="row-buttons">
-        <button @onclick="LoadSettings" disabled="@settingsBusy">다시 읽기</button>
-        <button @onclick="SaveSettings" disabled="@(settingsBusy || !settingsAuthorized)">설정 저장</button>
-        <button class="primary" @onclick="SaveAndApply" disabled="@(settingsBusy || !settingsAuthorized)">저장 후 반영 (서비스 재시작)</button>
+        <button @onclick="LoadSettings" disabled="@settingsBusy">파일에서 다시 불러오기</button>
+        <button @onclick="SaveSettings" disabled="@settingsBusy">저장만 하기</button>
+        <button class="primary" @onclick="SaveAndApply" disabled="@settingsBusy">저장하고 서비스 재시작</button>
     </div>
 </section>
+
+<section class="card">
+    <h2>ACS 서버 IP</h2>
+    <p class="help" id="acs-ip-h">[ACS AGV 연결] 화면이 AGV 목록·상태를 받아오는 서버 · 저장 즉시 반영, 재시작 불필요 · 포트를 생략하면 설정 파일의 포트 사용 · 비우고 저장하면 설정 파일의 주소 사용</p>
+    <form class="row-buttons" @onsubmit="ApplyServer" @onsubmit:preventDefault>
+        <label for="acs-ip">서버 IP[:포트]</label>
+        <input id="acs-ip" @bind="serverInput" @bind:event="oninput" placeholder="10.20.30.40:8000" aria-describedby="acs-ip-h" />
+        <button type="submit" class="primary">ACS 서버 IP 저장</button>
+        @if (MapInv.ServerAddress is not null) { <button type="button" @onclick="ResetServer">설정 파일 주소로 되돌리기</button> }
+    </form>
+    @if (serverMessage.Length > 0) { <div class="msg @(serverError ? "err" : "")" role="status">@serverMessage</div> }
+    <dl class="kv">
+        <dt>AGV 목록 주소</dt><dd class="mono">@MapInv.EffectiveBaseUrl @(MapInv.ServerAddress is null ? "(설정 파일)" : "")</dd>
+        <dt>AGV 상태 주소</dt><dd class="mono">@MapInv.EffectiveTapeBaseUrl</dd>
+        <dt>받기 상태</dt><dd>@(MapInv.Enabled ? MapInv.LastResult : "사용 안 함 — 위에 ACS 서버 IP 저장 필요") · 마지막으로 받은 시각 @(MapInv.LastOk?.ToLocalTime().ToString("HH:mm:ss") ?? "없음")</dd>
+    </dl>
+</section>
+}
 
 <section class="card">
     <h2>서버</h2>
     <dl class="kv">
         <dt>버전</dt><dd>v@(Upd.CurrentText) · @Upd.ChannelName @(Upd.Commit is null ? "" : $"({Upd.Commit})")</dd>
-        <dt>실행 파일</dt><dd class="mono">@AppContext.BaseDirectory</dd>
-        <dt>데이터</dt><dd class="mono">@Gw.Value.DataDir <span class="muted">(펌웨어 firmware\, DB gateway.db, 업데이트 update\, 로그 logs\)</span></dd>
-        <dt>로그</dt><dd class="mono">@Logs.Directory <span class="muted">(gateway-날짜.log, @(FileLoggerProvider.KeepDays)일 보관 · 수준은 Logging:LogLevel, 파일만 따로 Logging:File:LogLevel)</span></dd>
-        <dt>데이터베이스</dt><dd><span class="mono">@Db.Path</span> <span class="muted">(SQLite, @((Db.FileSize / 1024.0).ToString("N0")) KB · 펌웨어 @Db.Count("firmware") · 작업 @Db.Count("jobs") · 소속 @Db.Count("agv_groups") · 위치 @Db.Count("agv_positions") · 접속 기록 @Db.Count("agv_last_seen"))</span> <a href="api/db/backup">백업 내려받기</a></dd>
-        <dt>HTTP</dt><dd>포트 @Jobs.HttpPort · 이 PC 주소: @foreach (var ip in LocalIps()) { <code>http://@ip:@Jobs.HttpPort</code> }</dd>
-        <dt>브리지 UDP</dt><dd>:@Gw.Value.UdpPort (RFID :@(Gw.Value.RfidPort > 0 ? Gw.Value.RfidPort : "사용 안 함")) @(Link.BindError is null ? "" : $"⚠ {Link.BindError}")
-            · ACS 로 안 보낸 상향 프레임 <span class="@(Link.AcsDroppedFrames > 0 ? "warn-text" : "")" title="ETX 없음·BCC 오류로 ACS 에 넘기지 않은 MAIN_UP 프레임 수 (UART 잡음·배선 확인)">@Link.AcsDroppedFrames</span></dd>
-        <dt>오프라인 판정</dt><dd>heartbeat @(Gw.Value.OfflineAfterSec)초 없음</dd>
-        <dt>OTA 파일 주소</dt><dd>@(string.IsNullOrEmpty(Gw.Value.PublicBaseUrl) ? "자동 (호기 쪽 NIC 의 IP + HTTP 포트)" : Gw.Value.PublicBaseUrl) <span class="muted">— 브리지가 펌웨어를 받아 가는 주소. NIC 이 여러 개라 잘못 잡히면 PublicBaseUrl 로 고정 (브리지에 설정된 server IP 와 같은 IPv4 로: http://IPv4:포트 — 소문자 http, 앞자리 0 없이, 경로 없이)</span>
-            @if (Gw.Value.PublicBaseUrlProblem() is { } urlProblem) { <div class="msg warn" role="alert">⚠ @urlProblem</div> }</dd>
-        <dt>접속 이름</dt><dd>@Hosts.Describe() <span class="muted">— 이 밖의 이름(Host)으로 화면·API 에 접속하면 403 (DNS 리바인딩 방어). 사내 DNS 별칭으로 접속하면 Gateway.AllowedHostNames 에 추가</span></dd>
-        <dt>실행 환경</dt><dd>@Environment.OSVersion · .NET @Environment.Version · @(Environment.UserInteractive ? "콘솔" : "서비스") · 시작 @System.Diagnostics.Process.GetCurrentProcess().StartTime.ToString("MM-dd HH:mm")</dd>
-    </dl>
-</section>
-
-<section class="card">
-    <h2>ACS 중계 (TCP, 기존 ZigBee 게이트웨이 대체)</h2>
-    <dl class="kv">
-        <dt>상태</dt><dd>@(Acs.Enabled ? (Acs.Connected ? $"연결 ({Acs.ConnectedAt?.ToLocalTime():MM-dd HH:mm} 부터) · ACS로 {Acs.ToAcs} / ACS에서 {Acs.FromAcs}" : "끊김 — 재접속 중") : "사용 안 함 (Gateway.Acs.Enabled=false)")</dd>
-        <dt>설정</dt><dd>@Gw.Value.Acs.Mode @Gw.Value.Acs.Host:@Gw.Value.Acs.Port · 재접속 @(Gw.Value.Acs.ReconnectSec)초 · 상향은 E/A 프레임만 전달</dd>
-        @if (Acs.Enabled)
+        <dt>오프라인 기준</dt><dd>호기 상태 신호가 @(Gw.Value.OfflineAfterSec)초 이상 없을 때</dd>
+        <dt>버린 통신</dt><dd><span class="@(Link.AcsDroppedFrames > 0 ? "warn-text" : "")">@Link.AcsDroppedFrames 건</span> <span class="muted">— 깨진 채 도착해 ACS 로 보내지 않은 메인보드 통신. 계속 늘면 메인보드–브리지 배선 확인 필요</span></dd>
+        <dt>저장된 기록</dt><dd>펌웨어 @Db.Count("firmware") · 배포 작업 @Db.Count("jobs") · 구역 등록 호기 @Db.Count("agv_groups") · 위치 @Db.Count("agv_positions") · 접속 기록 @Db.Count("agv_last_seen") · 파일 크기 @((Db.FileSize / 1024.0).ToString("N0")) KB</dd>
+        <dt>실행 환경</dt><dd>@Environment.OSVersion · .NET @Environment.Version · @(Environment.UserInteractive ? "콘솔 실행" : "Windows 서비스") · 시작 @StartedAt.ToString("MM-dd HH:mm")</dd>
+        @if (settingsAuthorized)
         {
-            <dt>원격 주소</dt><dd class="mono">@(Acs.RemoteEndPoint ?? "-")</dd>
-            @if (IsAcsServer)
-            {
-                <dt>허용 IP</dt><dd>@(AllowedText) <span class="muted">(Gateway.Acs.AllowedRemotes)</span> · 거부한 접속 <span class="@(Acs.RejectedRemotes > 0 ? "warn-text" : "")">@Acs.RejectedRemotes</span></dd>
-            }
-            <dt>하향 차단</dt><dd>F·R 프레임 버림 <span class="@(Acs.BlockedDown > 0 ? "warn-text" : "")">@Acs.BlockedDown</span> <span class="muted">(업데이트 진입·응답 종류는 ACS 경로로 메인보드에 넘기지 않음)</span> · 상향 적체로 버림 @Acs.Dropped</dd>
+            <dt>이 PC 주소</dt><dd>@foreach (var ip in LocalIps()) { <code>http://@ip:@Jobs.HttpPort</code> <text> </text> } <span class="muted">— 브리지 설정의 서버 IP(server)에 넣을 주소</span></dd>
+            <dt>브리지 수신 포트</dt><dd>UDP @Gw.Value.UdpPort · RFID 수신 @(Gw.Value.RfidPort > 0 ? $"UDP {Gw.Value.RfidPort}" : "사용 안 함") @(Link.BindError is null ? "" : $"⚠ {Link.BindError}")</dd>
+            <dt>펌웨어 제공 주소</dt><dd>@(string.IsNullOrEmpty(Gw.Value.PublicBaseUrl) ? "자동 — 호기와 통신하는 이 PC 의 IP 사용" : Gw.Value.PublicBaseUrl) <span class="muted">— 브리지가 펌웨어를 받아 가는 주소. 랜카드가 여러 개라 잘못 잡히면 <code>Gateway.PublicBaseUrl</code> 에 지정 (형식 http://IPv4:포트, 브리지 설정의 서버 IP 와 같은 IP)</span>
+                @if (Gw.Value.PublicBaseUrlProblem() is { } urlProblem) { <div class="msg warn" role="alert">⚠ @urlProblem</div> }</dd>
+            <dt>접속 허용 이름</dt><dd>@Hosts.Describe() <span class="muted">— 다른 이름으로 접속하면 차단(403). 사내 DNS 이름 사용 시 <code>Gateway.AllowedHostNames</code> 에 추가 필요</span></dd>
+            <dt>설치 폴더</dt><dd class="mono">@AppContext.BaseDirectory</dd>
+            <dt>데이터 폴더</dt><dd class="mono">@Gw.Value.DataDir <span class="muted">(펌웨어 firmware\, DB gateway.db, 업데이트 update\)</span></dd>
+            <dt>로그 폴더</dt><dd class="mono">@Logs.Directory <span class="muted">(gateway-날짜.log, @(FileLoggerProvider.KeepDays)일 보관)</span></dd>
+            <dt>데이터베이스</dt><dd><span class="mono">@Db.Path</span> <a href="api/db/backup">백업 파일 저장</a></dd>
         }
     </dl>
-    @if (Acs.Enabled && IsAcsServer)
-    {
-        <p class="muted small">연결 1개만 받음 · 다른 PC 의 연결 탈취 방지: <code>Gateway.Acs.AllowedRemotes</code>@(AllowedText == "전체" ? " — ⚠ 지금은 모두 허용" : "")</p>
-    }
 </section>
 
 <section class="card">
-    <h2>ACS 서버 IP (ACS AGV 연결 현황 화면의 지도·TAPE API)</h2>
-    <p class="muted small">입력한 IP 를 API 베이스로 씀 · 포트를 안 적으면 설정 포트 유지 · TAPE API 는 따로 정한 포트 유지 · 바로 반영(재시작 불필요) · 비우면 설정값 · 위의 관리자 토큰 필요</p>
-    <div class="row-buttons">
-        <input @bind="serverInput" @bind:event="oninput" @onkeydown="ServerKey" placeholder="예: 10.20.30.40 또는 10.20.30.40:8000" disabled="@(!settingsAuthorized)" />
-        <button @onclick="ApplyServer" disabled="@(!settingsAuthorized)">적용</button>
-        @if (MapInv.ServerAddress is not null) { <button @onclick="ResetServer" disabled="@(!settingsAuthorized)">설정값으로</button> }
-    </div>
-    @if (serverMessage.Length > 0) { <div class="msg @(serverError ? "err" : "")" role="status">@serverMessage</div> }
+    <h2>ACS 통신 중계 <span class="muted small">AGV 와 ACS 사이 통신 전달 (TCP, 기존 ZigBee 게이트웨이 대체)</span></h2>
     <dl class="kv">
-        <dt>지도 API</dt><dd class="mono">@MapInv.EffectiveBaseUrl @(MapInv.ServerAddress is null ? "(설정값)" : "")</dd>
-        <dt>TAPE API</dt><dd class="mono">@MapInv.EffectiveTapeBaseUrl</dd>
-        <dt>상태</dt><dd>@(MapInv.Enabled ? MapInv.LastResult : "사용 안 함 (AcsMapInventory.Enabled=false · 서버 IP 없음)") · 마지막 성공 @(MapInv.LastOk?.ToLocalTime().ToString("HH:mm:ss") ?? "-")</dd>
+        <dt>상태</dt><dd>@(Acs.Enabled ? (Acs.Connected ? $"연결됨 ({Acs.ConnectedAt?.ToLocalTime():MM-dd HH:mm} 부터) · ACS 로 보냄 {Acs.ToAcs}건 · ACS 에서 받음 {Acs.FromAcs}건" : "끊김 — 자동 재접속 중") : "사용 안 함 (Gateway.Acs.Enabled = false)")</dd>
+        @if (Acs.Enabled)
+        {
+            <dt>차단·유실</dt><dd>ACS 가 보낸 펌웨어 명령(F·R) 차단 <span class="@(Acs.BlockedDown > 0 ? "warn-text" : "")">@Acs.BlockedDown 건</span> · ACS 전송이 밀려 버림 @Acs.Dropped 건@(IsAcsServer ? $" · 허용 안 된 IP 접속 거부 {Acs.RejectedRemotes}건" : "")</dd>
+        }
+        @if (settingsAuthorized)
+        {
+            <dt>접속 방식</dt><dd>@(IsAcsServer ? "ACS 가 이 PC 로 접속 (연결 1개만 허용)" : "이 PC 가 ACS 로 접속") · @Gw.Value.Acs.Host:@Gw.Value.Acs.Port · 끊기면 @(Gw.Value.Acs.ReconnectSec)초 뒤 재접속</dd>
+            @if (Acs.Enabled)
+            {
+                <dt>상대 주소</dt><dd class="mono">@(Acs.RemoteEndPoint ?? "없음")</dd>
+                @if (IsAcsServer) { <dt>접속 허용 IP</dt><dd>@AllowedText @(AllowedText == "전체" ? "⚠ 아무 PC 나 접속 가능" : "") <span class="muted">— <code>Gateway.Acs.AllowedRemotes</code> 에 ACS IP 를 지정하면 다른 PC 접속 차단</span></dd> }
+            }
+        }
     </dl>
 </section>
 
 <section class="card">
-    <h2>ACS 위치 보고 (REST)</h2>
+    <h2>AGV 위치를 ACS 로 전송 <span class="muted small">REST API</span></h2>
     <dl class="kv">
-        <dt>상태</dt><dd>@(Push.Enabled ? (Push.LogOnly ? "로그만 (LogOnly=true, 실제 전송 안 함)" : Push.FailStreak > 0 ? $"오류 연속 {Push.FailStreak}회" : "발행 중") : "사용 안 함 (AcsApi.Enabled=false)")</dd>
-        <dt>대상</dt><dd class="mono">@Push.Target</dd>
-        <dt>인증</dt><dd>@AcsApi.Value.AuthType @(AcsApi.Value.AuthType != "None" ? (string.IsNullOrEmpty(AcsApi.Value.AuthValue) ? "⚠ 값 없음 (AcsApi__AuthValue 환경변수 또는 appsettings)" : "값 설정됨") : "")</dd>
-        <dt>주기</dt><dd>@(AcsApi.Value.IntervalMs) ms · @(AcsApi.Value.OnlyChanged ? "바뀐 호기만" : "매번 전체") · @(AcsApi.Value.PerAgv ? "호기별 요청" : "묶음 요청") · 타임아웃 @(AcsApi.Value.TimeoutMs) ms · 최대 백오프 @(AcsApi.Value.MaxBackoffSec)초</dd>
-        <dt>최근</dt><dd>@(Push.LastTry is null ? "-" : $"{Push.LastTry?.ToLocalTime():HH:mm:ss} {Push.LastResult}") · 성공 @(Push.SentCount)회 · 마지막 성공 @(Push.LastOk?.ToLocalTime().ToString("HH:mm:ss") ?? "-")</dd>
+        <dt>상태</dt><dd>@(Push.Enabled ? (Push.LogOnly ? "기록만 하고 실제 전송 안 함 (AcsApi.LogOnly = true)" : Push.FailStreak > 0 ? $"전송 실패 연속 {Push.FailStreak}회" : "전송 중") : "사용 안 함 (AcsApi.Enabled = false)")</dd>
+        <dt>전송 간격</dt><dd>@(AcsApi.Value.IntervalMs) ms · @(AcsApi.Value.OnlyChanged ? "위치가 바뀐 호기만" : "매번 전체 호기") · @(AcsApi.Value.PerAgv ? "호기마다 따로 전송" : "여러 호기 묶어 전송") · 응답 대기 @(AcsApi.Value.TimeoutMs) ms · 실패 시 재시도 간격 최대 @(AcsApi.Value.MaxBackoffSec)초</dd>
+        <dt>전송 결과</dt><dd>성공 @(Push.SentCount)회 · 마지막 성공 @(Push.LastOk?.ToLocalTime().ToString("HH:mm:ss") ?? "없음")</dd>
+        @if (settingsAuthorized)
+        {
+            <dt>전송 주소</dt><dd class="mono">@Push.Target</dd>
+            <dt>인증</dt><dd>@(AcsApi.Value.AuthType == "None" ? "사용 안 함" : AcsApi.Value.AuthType + (string.IsNullOrEmpty(AcsApi.Value.AuthValue) ? " · ⚠ 인증값 없음 — AcsApi.AuthValue 또는 환경변수 AcsApi__AuthValue 지정 필요" : " · 인증값 있음"))</dd>
+            <dt>마지막 응답</dt><dd>@(Push.LastTry is null ? "없음" : $"{Push.LastTry?.ToLocalTime():HH:mm:ss} {Push.LastResult}")</dd>
+        }
     </dl>
-    <p class="muted small"><a href="api/acs/preview" target="_blank">/api/acs/preview</a> 로 미리보기</p>
+    <p class="muted small"><a href="api/acs/preview" target="_blank">전송할 내용 미리보기 (JSON)</a></p>
 </section>
 
 <section class="card">
-    <h2>ACS 호기 소속 받기 (REST, 제품군·층·라인·공정·라우트)</h2>
+    <h2>ACS 에서 호기 구역 정보 받기 <span class="muted small">제품군·층·라인·공정·라우트</span></h2>
     <dl class="kv">
-        <dt>상태</dt><dd>@(Inv.Enabled ? (Inv.FailStreak > 0 ? $"오류 연속 {Inv.FailStreak}회" : "받는 중") : "사용 안 함 (AcsInventory.Enabled=false) — 구역 화면에서 직접 입력·CSV")</dd>
-        <dt>대상</dt><dd class="mono">@Inv.Target</dd>
-        <dt>주기</dt><dd>@(InvOpt.Value.IntervalSec > 0 ? $"{InvOpt.Value.IntervalSec}초" : "시작 때 한 번") · @(InvOpt.Value.OverrideManual ? "직접 입력값도 덮어씀" : "직접 입력값 유지") · @(InvOpt.Value.RemoveMissing ? "목록에 없는 호기 삭제" : "목록에 없는 호기 유지")</dd>
-        <dt>필드 매핑</dt><dd class="mono small">root=@(InvOpt.Value.Fields.Root.Length > 0 ? InvOpt.Value.Fields.Root : "(자동)") agv=@InvOpt.Value.Fields.Agv name=@InvOpt.Value.Fields.Name 제품군=@InvOpt.Value.Fields.ProductFamily 층=@InvOpt.Value.Fields.Floor 라인=@InvOpt.Value.Fields.Line 공정=@InvOpt.Value.Fields.Process 라우트=@InvOpt.Value.Fields.Route</dd>
-        <dt>최근</dt><dd>@(Inv.LastTry is null ? "-" : $"{Inv.LastTry?.ToLocalTime():HH:mm:ss} {Inv.LastResult}") · 등록 @Groups.Count 대</dd>
+        <dt>상태</dt><dd>@(Inv.Enabled ? (Inv.FailStreak > 0 ? $"받기 실패 연속 {Inv.FailStreak}회" : "사용 중") : "사용 안 함 (AcsInventory.Enabled = false) — 구역 화면에서 직접 입력·CSV 등록")</dd>
+        <dt>받는 간격</dt><dd>@(InvOpt.Value.IntervalSec > 0 ? $"{InvOpt.Value.IntervalSec}초마다" : "서버 시작 때 한 번") · 직접 입력한 구역은 @(InvOpt.Value.OverrideManual ? "ACS 값으로 변경" : "유지") · ACS 목록에 없는 호기는 @(InvOpt.Value.RemoveMissing ? "구역에서 삭제" : "유지")</dd>
+        <dt>등록된 호기</dt><dd>@Groups.Count 대</dd>
+        @if (settingsAuthorized)
+        {
+            <dt>받는 주소</dt><dd class="mono">@Inv.Target</dd>
+            <dt>마지막 응답</dt><dd>@(Inv.LastTry is null ? "없음" : $"{Inv.LastTry?.ToLocalTime():HH:mm:ss} {Inv.LastResult}")</dd>
+            <dt>응답 항목 이름</dt><dd class="small">목록 <code>@(InvOpt.Value.Fields.Root.Length > 0 ? InvOpt.Value.Fields.Root : "(자동 찾기)")</code> · 호기 번호 <code>@InvOpt.Value.Fields.Agv</code> · 이름 <code>@InvOpt.Value.Fields.Name</code> · 제품군 <code>@InvOpt.Value.Fields.ProductFamily</code> · 층 <code>@InvOpt.Value.Fields.Floor</code> · 라인 <code>@InvOpt.Value.Fields.Line</code> · 공정 <code>@InvOpt.Value.Fields.Process</code> · 라우트 <code>@InvOpt.Value.Fields.Route</code> <span class="muted">— ACS 응답의 항목 이름이 다르면 <code>AcsInventory.Fields</code> 변경, 구역 화면의 [받아올 내용 미리보기]로 확인</span></dd>
+        }
     </dl>
-    <p class="muted small">필드 매핑: <code>AcsInventory.Fields</code> · 구역 화면의 [응답 미리보기] 로 확인</p>
 </section>
 
 <section class="card">
     <h2>서버 업데이트</h2>
     <dl class="kv">
-        <dt>확인 주소</dt><dd class="mono">@Upd.ManifestUrl</dd>
-        <dt>주기</dt><dd>@(Up.Value.Enabled ? $"시작 {Up.Value.FirstCheckDelaySec}초 후, 이후 {(Up.Value.CheckIntervalMin > 0 ? $"{Up.Value.CheckIntervalMin}분마다" : "자동 확인 없음")}" : "사용 안 함") · @(Up.Value.AutoApply ? "자동 적용 (배포 작업 없을 때, ACS 중계 연결 중이면 화면에서 적용)" : "수동 적용")</dd>
-        <dt>자체 교체</dt><dd>@(Upd.CanSelfUpdate ? "가능" : Upd.Channel == "local" ? "로컬 빌드는 교체 안 함" : "Windows 에서만")</dd>
-        <dt>GitHub 토큰</dt><dd>@(string.IsNullOrEmpty(Up.Value.GitHubToken) ? "없음 (저장소가 비공개면 매니페스트 확인이 404 — 저장소 공개 전환 필요)" : "설정됨")</dd>
+        @if (settingsAuthorized) { <dt>확인 주소</dt><dd class="mono">@Upd.ManifestUrl</dd> }
+        <dt>새 버전 확인</dt><dd>@(Up.Value.Enabled ? $"시작 {Up.Value.FirstCheckDelaySec}초 후, 이후 {(Up.Value.CheckIntervalMin > 0 ? $"{Up.Value.CheckIntervalMin}분마다" : "자동 확인 없음")}" : "사용 안 함") · @(Up.Value.AutoApply ? "자동 적용 (배포 작업이 없을 때만, ACS 연결 중이면 서버 업데이트 화면에서 직접 적용)" : "적용은 서버 업데이트 화면에서 직접")</dd>
+        <dt>화면에서 적용</dt><dd>@(Upd.CanSelfUpdate ? "가능" : Upd.Channel == "local" ? "불가 — 개발용 빌드" : "불가 — Windows 에서만 가능")</dd>
+        <dt>GitHub 토큰</dt><dd>@(string.IsNullOrEmpty(Up.Value.GitHubToken) ? "없음 (공개 저장소면 불필요)" : "있음")</dd>
     </dl>
 </section>
 
 <section class="card">
-    <h2>REST API</h2>
-    <details class="more"><summary>스크립트용 API 목록</summary><p class="small"> <code>GET /api/agvs</code> 호기 · <code>GET /api/firmware</code> · <code>POST /api/firmware</code>(multipart kind/version/notes/file — 메인보드는 .dsppkg) · <code>GET|POST /api/jobs</code> · <code>POST /api/jobs/{id}/approve|cancel</code> · <code>DELETE /api/jobs/{id}</code> · <code>DELETE /api/firmware/{id}</code> · <code>POST /api/agvs/{n}/send|info|cfg</code> · <code>GET /api/positions</code> · <code>GET /api/update</code> · <code>GET /api/health</code>. 변경 요청(POST·PUT·DELETE)은 다른 출처의 웹페이지에서 브라우저로 보내면 거부합니다(403). 접속 주소(Host)가 IP·localhost·이 PC 이름·Gateway.AllowedHostNames 가 아니면 모든 요청을 거부합니다(403). 잘못된 입력은 400 과 짧은 사유를 돌려줍니다. 자세한 것은 <code>docs/INTERFACES.md</code>.</p></details>
+    <h2>외부 프로그램 연동 (REST API)</h2>
+    <details class="more"><summary>API 목록 보기</summary><p class="small"> <code>GET /api/agvs</code> 호기 목록 · <code>GET /api/firmware</code> · <code>POST /api/firmware</code>(multipart kind/version/notes/file — 메인보드는 .dsppkg) · <code>GET|POST /api/jobs</code> · <code>POST /api/jobs/{id}/approve|cancel</code> · <code>DELETE /api/jobs/{id}</code> · <code>DELETE /api/firmware/{id}</code> · <code>POST /api/agvs/{n}/send|info|cfg</code> · <code>GET /api/positions</code> · <code>GET /api/update</code> · <code>GET /api/health</code>. 변경 요청(POST·PUT·DELETE)은 다른 웹사이트에서 보내면 차단(403). 접속 주소가 IP·localhost·이 PC 이름·Gateway.AllowedHostNames 가 아니면 모든 요청 차단(403). 입력이 틀리면 400 과 사유 응답. 상세: <code>docs/INTERFACES.md</code>.</p></details>
 </section>
 
 @code {
@@ -149,25 +175,51 @@
     string serverInput = "";
     string serverMessage = "";
     bool serverError;
-    void ServerKey(KeyboardEventArgs e) { if (e.Key == "Enter") ApplyServer(); }
     void ApplyServer()
     {
-        // 화면 버튼이 잠겨 있어도 토큰을 다시 확인 (관리자만 서버 IP 변경)
-        if (!SettingsEditor.ValidateEditToken(settingsToken)) { serverMessage = "관리자 토큰이 올바르지 않습니다."; serverError = true; return; }
+        // 화면이 열려 있어도 토큰을 다시 확인 (관리자만 서버 IP 변경)
+        if (!SettingsEditor.ValidateEditToken(settingsToken)) { serverMessage = BadToken; serverError = true; return; }
         if (MapInv.SetServerAddress(serverInput) is { } problem) { serverMessage = problem; serverError = true; return; }
         serverInput = MapInv.ServerAddress?.ToString() ?? "";
-        serverMessage = MapInv.ServerAddress is null ? "서버 IP 를 비워 설정값을 씁니다." : $"서버 IP {serverInput} 저장 · {MapInv.EffectiveBaseUrl} 로 조회합니다.";
+        serverMessage = MapInv.ServerAddress is null ? "저장 완료 — 설정 파일의 주소 사용" : $"저장 완료 — {MapInv.EffectiveBaseUrl} 에서 목록 받는 중";
         serverError = false;
     }
     void ResetServer() { serverInput = ""; ApplyServer(); }
-    protected override void OnInitialized() { serverInput = MapInv.ServerAddress?.ToString() ?? ""; settingsJson = SettingsEditor.ReadMasked(); timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 3000, 3000); }
-    void AuthorizeSettings() { settingsAuthorized = SettingsEditor.ValidateEditToken(settingsToken); settingsMessage = settingsAuthorized ? "쓰기 권한을 확인했습니다." : "관리자 토큰이 올바르지 않습니다."; settingsError = !settingsAuthorized; }
-    void LoadSettings() { try { settingsJson = SettingsEditor.ReadMasked(); settingsMessage = "현재 파일을 다시 읽었습니다."; settingsError = false; } catch (Exception e) { settingsMessage = e.Message; settingsError = true; } }
-    void SaveSettings() { settingsBusy = true; try { SettingsEditor.Save(settingsJson, settingsToken); settingsJson = SettingsEditor.ReadMasked(); settingsMessage = "설정을 저장했습니다. 실행 중인 서비스에는 아직 적용되지 않았습니다."; settingsError = false; } catch (Exception e) { settingsMessage = e.Message; settingsError = true; } finally { settingsBusy = false; } }
-    async Task SaveAndApply() { if (!await JS.ConfirmAsync("설정 저장 · 서비스 재시작\n⚠ 재시작 동안 ACS 중계와 AGV 통신이 끊깁니다", "저장하고 재시작", "취소", danger: true)) return; settingsBusy = true; try { SettingsEditor.Save(settingsJson, settingsToken); SettingsEditor.RequestRestart(settingsToken); settingsMessage = "설정 저장 완료. 서비스 재시작을 요청했습니다."; settingsError = false; } catch (Exception e) { settingsMessage = e.Message; settingsError = true; settingsBusy = false; } }
+    const string BadToken = "관리자 토큰이 맞지 않음";
+    static readonly DateTime StartedAt = System.Diagnostics.Process.GetCurrentProcess().StartTime;
+    protected override void OnInitialized() => timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 3000, 3000);
+    // 설정 파일·서버 주소는 토큰이 맞은 뒤에만 읽어 보낸다
+    void AuthorizeSettings()
+    {
+        settingsAuthorized = SettingsEditor.ValidateEditToken(settingsToken);
+        settingsError = !settingsAuthorized; settingsMessage = settingsAuthorized ? "" : BadToken;
+        if (!settingsAuthorized) return;
+        serverInput = MapInv.ServerAddress?.ToString() ?? "";
+        LoadSettings();
+        if (!settingsError) settingsMessage = "";
+    }
+    void Lock() { settingsAuthorized = false; settingsToken = settingsJson = serverInput = settingsMessage = serverMessage = ""; }
+    void LoadSettings()
+    {
+        try { settingsJson = SettingsEditor.ReadMasked(); settingsMessage = "파일에서 불러오기 완료"; settingsError = false; }
+        catch (Exception e) { settingsMessage = e.Message; settingsError = true; }
+    }
+    void SaveSettings()
+    {
+        settingsBusy = true;
+        try { SettingsEditor.Save(settingsJson, settingsToken); settingsJson = SettingsEditor.ReadMasked(); settingsMessage = "저장 완료 — 서비스를 재시작해야 반영"; settingsError = false; }
+        catch (Exception e) { settingsMessage = e.Message; settingsError = true; }
+        finally { settingsBusy = false; }
+    }
+    async Task SaveAndApply()
+    {
+        if (!await JS.ConfirmAsync("설정 저장 후 서비스 재시작\n⚠ 재시작 동안(약 10초) ACS 중계와 AGV 통신 끊김", "저장하고 재시작", "취소", danger: true)) return;
+        settingsBusy = true;
+        try { SettingsEditor.Save(settingsJson, settingsToken); SettingsEditor.RequestRestart(settingsToken); settingsMessage = "저장 완료 — 서비스 재시작 중"; settingsError = false; }
+        catch (Exception e) { settingsMessage = e.Message; settingsError = true; settingsBusy = false; }
+    }
     public void Dispose() => timer?.Dispose();
 
-    static string SettingsPath => Path.Combine(AppContext.BaseDirectory, "appsettings.json");
     bool IsAcsServer => Gw.Value.Acs.Mode.Equals("Server", StringComparison.OrdinalIgnoreCase);
     string AllowedText => Gw.Value.Acs.AllowedRemotes is { } a && a.Any(x => !string.IsNullOrWhiteSpace(x)) ? string.Join(", ", a.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim())) : "전체";
     static IEnumerable<string> LocalIps()

@@ -73,14 +73,14 @@ public sealed class BridgeReleaseService : BackgroundService
             {
                 var json = await _http.GetStringAsync(ManifestUrl, ct);
                 var rel = BridgeRelease.Parse(json);
-                if (rel is null) { Error = "bridge.json 을 읽을 수 없습니다 (형식·해시 확인)"; Notify(); return Latest; }
+                if (rel is null) { Error = "bridge.json 을 읽을 수 없음 (형식·해시 확인)"; Notify(); return Latest; }
                 Latest = rel; Error = null;
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException)
             {
                 // 404 = 아직 bridge.json 을 올린 릴리스가 없음(브리지 0.7.0 미만만 있음)
                 Error = e is HttpRequestException { StatusCode: HttpStatusCode.NotFound }
-                    ? "최신 브리지 릴리스에 bridge.json 이 없습니다 (브리지 0.7.0 이상부터 첨부됨)"
+                    ? "최신 브리지 릴리스에 bridge.json 이 없음 (브리지 0.7.0 이상부터 첨부됨)"
                     : "확인 실패: " + e.Message;
                 _log.LogDebug("브리지 릴리스 확인 실패: {Msg}", e.Message);
             }
@@ -100,7 +100,7 @@ public sealed class BridgeReleaseService : BackgroundService
     /// </summary>
     public async Task<FirmwareEntry> ImportLatestAsync(CancellationToken ct = default)
     {
-        var rel = Latest ?? await CheckAsync(ct) ?? throw new InvalidOperationException(Error ?? "최신 버전을 알 수 없습니다");
+        var rel = Latest ?? await CheckAsync(ct) ?? throw new InvalidOperationException(Error ?? "최신 버전을 알 수 없음");
         if (AlreadyImported(rel) is { } have) return have;
         var url = rel.AppUrl(RepoUrl);
         if (!UpdateFeed.IsAllowedSource(url)) throw new InvalidOperationException($"허용되지 않은 받기 주소: {url}");
@@ -109,12 +109,12 @@ public sealed class BridgeReleaseService : BackgroundService
         catch (HttpRequestException e) { throw new InvalidOperationException("받기 실패: " + e.Message); }
         if (rel.AppSize > 0 && bytes.Length != rel.AppSize) throw new InvalidOperationException($"크기가 다름: 받은 {bytes.Length:N0}B / 매니페스트 {rel.AppSize:N0}B");
         var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        if (sha != rel.AppSha256) throw new InvalidOperationException("sha256 이 매니페스트와 다릅니다 — 받은 파일을 쓰지 않습니다");
-        var info = EspAppImage.Parse(bytes) ?? throw new InvalidOperationException("ESP-IDF 앱 이미지가 아닙니다");
-        if (info.Project != EspAppImage.BridgeProject) throw new InvalidOperationException($"브리지 이미지가 아닙니다 (project {info.Project})");
+        if (sha != rel.AppSha256) throw new InvalidOperationException("sha256 이 매니페스트와 다름 — 받은 파일을 쓰지 않음");
+        var info = EspAppImage.Parse(bytes) ?? throw new InvalidOperationException("ESP-IDF 앱 이미지가 아님");
+        if (info.Project != EspAppImage.BridgeProject) throw new InvalidOperationException($"브리지 이미지가 아님 (project {info.Project})");
         // 릴리스 빌드의 앱 버전은 태그와 같다 ("0.7.0"). 다르면 잘못 올린 릴리스
         if (UpdateFeed.ParseVersion(info.Version)?.ToString(3) != rel.Version.ToString(3))
-            throw new InvalidOperationException($"앱 이미지 버전({info.Version})이 릴리스 버전({rel.Version.ToString(3)})과 다릅니다");
+            throw new InvalidOperationException($"앱 이미지 버전({info.Version})이 릴리스 버전({rel.Version.ToString(3)})과 다름");
         using var ms = new MemoryStream(bytes);
         var entry = await _fw.AddAsync(FirmwareKind.Esp, info.Version, info.Project, $"GitHub 릴리스 {rel.Tag} 에서 가져옴 (sha256 확인){(rel.Notes.Length > 0 ? " — " + rel.Notes : "")}",
                                        [("esp", rel.AppFile, ms)], ct);

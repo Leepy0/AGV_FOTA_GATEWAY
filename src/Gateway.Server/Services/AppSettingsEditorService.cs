@@ -18,13 +18,13 @@ public sealed class AppSettingsEditorService(IOptions<Gateway.Server.Options.Upd
         if (!IsEditTokenConfigured || string.IsNullOrEmpty(token)) return false;
         return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(_editToken), Encoding.UTF8.GetBytes(token));
     }
-    void RequireEditToken(string? token) { if (!ValidateEditToken(token)) throw new InvalidOperationException("설정 편집/업로드 권한이 없습니다. Gateway:SettingsEditToken 또는 AGV_GATEWAY_SETTINGS_TOKEN을 확인하세요."); }
+    void RequireEditToken(string? token) { if (!ValidateEditToken(token)) throw new InvalidOperationException("설정 편집/업로드 권한 없음 — Gateway:SettingsEditToken 또는 AGV_GATEWAY_SETTINGS_TOKEN 확인"); }
     readonly string _path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
     readonly string _restartDir = Path.Combine(gateway.Value.DataDir, "update");
 
     public string ReadMasked()
     {
-        var root = JsonNode.Parse(File.ReadAllText(_path)) ?? throw new InvalidDataException("appsettings.json이 비어 있습니다.");
+        var root = JsonNode.Parse(File.ReadAllText(_path)) ?? throw new InvalidDataException("appsettings.json이 비어 있음");
         MaskSecrets(root);
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
@@ -33,10 +33,10 @@ public sealed class AppSettingsEditorService(IOptions<Gateway.Server.Options.Upd
     {
         RequireEditToken(token);
         JsonNode incoming;
-        try { incoming = JsonNode.Parse(json) ?? throw new JsonException("JSON 루트가 없습니다."); }
+        try { incoming = JsonNode.Parse(json) ?? throw new JsonException("JSON 루트가 없음"); }
         catch (JsonException e) { throw new InvalidOperationException($"JSON 문법 오류: {e.Message}", e); }
-        if (incoming is not JsonObject) throw new InvalidOperationException("최상위 값은 JSON 객체여야 합니다.");
-        var original = JsonNode.Parse(File.ReadAllText(_path)) as JsonObject ?? throw new InvalidDataException("현재 설정 파일이 JSON 객체가 아닙니다.");
+        if (incoming is not JsonObject) throw new InvalidOperationException("최상위 값은 JSON 객체여야 함");
+        var original = JsonNode.Parse(File.ReadAllText(_path)) as JsonObject ?? throw new InvalidDataException("현재 설정 파일이 JSON 객체가 아님");
         RestoreSecrets(incoming, original);
         var serialized = incoming.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         _ = JsonDocument.Parse(serialized); // 마지막 문법 검증
@@ -55,7 +55,7 @@ public sealed class AppSettingsEditorService(IOptions<Gateway.Server.Options.Upd
     public void RequestRestart(string? token)
     {
         RequireEditToken(token);
-        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("서비스 재시작은 Windows에서만 지원합니다.");
+        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("서비스 재시작은 Windows에서만 지원함");
         Directory.CreateDirectory(_restartDir);
         var bat = Path.Combine(_restartDir, "restart-gateway.bat");
         var exe = Path.Combine(AppContext.BaseDirectory, "AgvFotaGateway.exe");

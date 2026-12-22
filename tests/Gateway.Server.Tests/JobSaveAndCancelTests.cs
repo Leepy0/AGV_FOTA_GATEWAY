@@ -184,7 +184,7 @@ public class JobSaveAndCancelTests
         Assert.True(cancelled);
         Assert.Equal(JobState.Cancelled, j.State);
         Assert.Equal(TargetState.Skipped, j.Results[0].State);
-        Assert.Contains("스테이징만 됨", j.Results[0].Message);
+        Assert.Contains("브리지에 받아만 둔 상태", j.Results[0].Message);
         Assert.Null(k.Svc.AwaitingJob());
         Assert.Equal(JobState.Cancelled, k.Restart().Get(j.Id)!.State);
     }
@@ -217,7 +217,7 @@ public class JobSaveAndCancelTests
         using (k)
         {
             await Until(() => j.Results[0].Message.Contains("적용 안 됨"), "적용 안 됨 기록");
-            Assert.Contains("스테이징 유지", j.Results[0].Message);
+            Assert.Contains("받아 둔 펌웨어 유지", j.Results[0].Message);
             Assert.DoesNotContain(j.Results[0].Log, l => l.Contains("올라감"));
             Assert.Equal("", j.Results[0].VersionAfter);
         }

@@ -203,7 +203,7 @@ START 예 (한 줄로 보냄):
 
 | 필드 | 필수 | 뜻 |
 |---|---|---|
-| `firmwareId` | ✔ | `GET /api/firmware` 의 `id`. 메인보드는 패키지로 올린 항목(`hasOriginals: true`)만 — 원본이 없는 이전 등록은 400 `원본(.out·.map) 패키지가 없는 펌웨어는 배포할 수 없습니다 — 패키지로 다시 올리세요` (브리지가 패키지를 받아 보관해야 굽기 때문). 패키지가 6,287,360B 를 넘어도 400 |
+| `firmwareId` | ✔ | `GET /api/firmware` 의 `id`. 메인보드는 패키지로 올린 항목(`hasOriginals: true`)만 — 원본이 없는 이전 등록은 400 `빌드 원본(.out·.map) 없는 펌웨어는 배포 불가 — 같은 버전을 패키지(.dsppkg)로 다시 올리기` (브리지가 패키지를 받아 보관해야 굽기 때문). 패키지가 6,287,360B 를 넘어도 400 |
 | `targets` | ✔ | 호기 번호 1~99, 하나 이상 |
 | `name` | | 비우면 "메인보드 1.0.3" 처럼 |
 | `scheduledAt` | | 비우면 지금 바로. 1분 넘게 지난 시각은 400 |
@@ -212,7 +212,7 @@ START 예 (한 줄로 보냄):
 | `applyMode` | | `Approve`(기본, 메인보드 스테이징 뒤 승인하면 적용) 또는 `Immediate`(바로 적용). 대소문자 무시, 숫자·다른 값은 400. 브리지 작업은 늘 `Immediate` |
 | `recover` | | 기본 `false`. `true` = 메인보드 **복구 적용**(앱이 멈춘·지워진 호기용, 모든 대상 APPLY 에 `recover:1`). 브리지 펌웨어면 400. **AGV 정지 필수** — 부트로더가 바로 안 잡히면 최대 60초 동안 전원 재투입을 기다림 |
 
-400 사유: 본문 없음, `firmwareId` 없음, `targets` 비었거나 1~99 밖, `applyMode` 잘못됨, 시각 형식 오류, 지난 예약·마감, 없는 펌웨어(`펌웨어 없음`), 지우는 중인 펌웨어, 브리지 작업에 `recover: true`(`복구 적용은 메인보드 작업만 고를 수 있습니다`).
+400 사유: 본문 없음, `firmwareId` 없음, `targets` 비었거나 1~99 밖, `applyMode` 잘못됨, 시각 형식 오류, 지난 예약·마감, 없는 펌웨어(`펌웨어 없음`), 지우는 중인 펌웨어, 브리지 작업에 `recover: true`(`복구 적용은 메인보드 작업만 고를 수 있음`).
 
 작업 JSON 의 새 필드:
 
@@ -283,7 +283,7 @@ START 예 (한 줄로 보냄):
 - `files[].slot`: `dspfw`(메인보드 주 파일, 브리지가 받음) · `esp`(브리지 주 파일) · `out` · `map` · `pkg`(올린 `.dsppkg` 그대로). 주 파일이 맨 앞.
 - `pkgId`: `manifest.json` 바이트의 sha256 앞 16자. `linkCheck`: `time`(링크 시각 일치) · `name`(출력 파일 이름 일치) · `skipped`(패커가 건너뜀 — 경고). 0.7.0 전에 `.dspfw` 만 올린 항목과 브리지는 둘 다 `""`, `hasOriginals: false`.
 
-업로드 400 사유: 폼이 아님, `kind` 잘못됨, 파일 없음, **메인보드에 `.dsppkg` 가 아닌 파일**(`.dspfw` 단독 포함 — `메인보드 펌웨어는 .out·.map 이 든 패키지(.dsppkg)로 올립니다 — dsp_pack.py bundle …`), 패키지 구조(항목 4개·이름 규칙·크기 한도·sha256·manifest 형식), `.dspfw` 형식·CRC·블록 구조 오류, 메인보드 버전이 1~8자 `[0-9A-Za-z._-]` 가 아님, manifest 와 `.dspfw` 헤더 불일치, `.out` 이 TI C2000 COFF/ELF 가 아님, `.map` 이 CCS 링커 맵이 아님, `.map`↔`.out` 링크 시각·이름 불일치, manifest `link_check` 와 서버 판정 불일치, 입력 버전과 파일 버전이 다름, ESP 이미지가 아님·프로젝트가 `agv_wifi_bridge` 가 아님. 저장 파일명은 영문·숫자·`._-` 60자 이하로 바뀝니다. 패키지 규격은 브리지 저장소 `dsp_pack.py bundle` 문서와 같습니다.
+업로드 400 사유: 폼이 아님, `kind` 잘못됨, 파일 없음, **메인보드에 `.dsppkg` 가 아닌 파일**(`.dspfw` 단독 포함 — `메인보드 펌웨어는 .out·.map 이 든 패키지(.dsppkg)로만 업로드 가능 — dsp_pack.py bundle …`), 패키지 구조(항목 4개·이름 규칙·크기 한도·sha256·manifest 형식), `.dspfw` 형식·CRC·블록 구조 오류, 메인보드 버전이 1~8자 `[0-9A-Za-z._-]` 가 아님, manifest 와 `.dspfw` 헤더 불일치, `.out` 이 TI C2000 COFF/ELF 가 아님, `.map` 이 CCS 링커 맵이 아님, `.map`↔`.out` 링크 시각·이름 불일치, manifest `link_check` 와 서버 판정 불일치, 입력 버전과 파일 버전이 다름, ESP 이미지가 아님·프로젝트가 `agv_wifi_bridge` 가 아님. 저장 파일명은 영문·숫자·`._-` 60자 이하로 바뀝니다. 패키지 규격은 브리지 저장소 `dsp_pack.py bundle` 문서와 같습니다.
 
 ### 그 밖
 

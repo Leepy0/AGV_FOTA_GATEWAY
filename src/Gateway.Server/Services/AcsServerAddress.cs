@@ -26,21 +26,21 @@ public sealed record AcsServerAddress(string Host, int? Port = null, string? Sch
         if (sep >= 0)
         {
             scheme = text[..sep].ToLowerInvariant();
-            if (scheme is not ("http" or "https")) { error = "http:// 또는 https:// 만 쓸 수 있습니다"; return false; }
+            if (scheme is not ("http" or "https")) { error = "http:// 또는 https:// 만 쓸 수 있음"; return false; }
         }
         if (!Uri.TryCreate(scheme is null ? "http://" + text : text, UriKind.Absolute, out var uri)
             || uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0 || uri.UserInfo.Length > 0)
-        { error = "서버 IP 형식이 아닙니다 (예: 10.20.30.40 또는 10.20.30.40:8000, 경로 없이)"; return false; }
+        { error = "서버 IP 형식이 아님 (예: 10.20.30.40 또는 10.20.30.40:8000, 경로 없이)"; return false; }
         if (uri.HostNameType is not (UriHostNameType.IPv4 or UriHostNameType.IPv6 or UriHostNameType.Dns))
-        { error = "서버 IP 형식이 아닙니다"; return false; }
+        { error = "서버 IP 형식이 아님"; return false; }
         var host = uri.HostNameType == UriHostNameType.IPv6 ? uri.Host.Trim('[', ']') : uri.Host;
         // 숫자만 있는데 IPv4 로 읽히지 않는 것(예: 10.20.30)은 오타로 본다
         if (uri.HostNameType == UriHostNameType.Dns && host.All(c => char.IsDigit(c) || c == '.'))
-        { error = "IPv4 주소는 숫자 네 칸입니다 (예: 10.20.30.40)"; return false; }
+        { error = "IPv4 주소는 숫자 네 칸 (예: 10.20.30.40)"; return false; }
         // Uri 는 10.20.30 같은 줄임 표기를 10.20.0.30 으로 바꿔 받으므로 입력이 네 칸 그대로인지 본다
         var typed = sep >= 0 ? text[(sep + 3)..] : text;
         if (uri.HostNameType == UriHostNameType.IPv4 && !typed.StartsWith(host, StringComparison.Ordinal))
-        { error = "IPv4 주소는 숫자 네 칸입니다 (예: 10.20.30.40)"; return false; }
+        { error = "IPv4 주소는 숫자 네 칸 (예: 10.20.30.40)"; return false; }
         address = new AcsServerAddress(host, uri.IsDefaultPort && !HasExplicitPort(text) ? null : uri.Port, scheme);
         return true;
     }

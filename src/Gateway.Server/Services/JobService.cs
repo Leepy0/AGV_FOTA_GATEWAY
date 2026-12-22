@@ -150,7 +150,7 @@ public sealed class JobService : BackgroundService
             j.State = JobState.Failed; j.FinishedAt = DateTime.UtcNow;
             foreach (var r in j.Results.Where(r => r.State == TargetState.Running)) { r.State = TargetState.Failed; r.Message = "서버 재시작"; }
             foreach (var r in j.Results.Where(r => r.State is TargetState.Waiting or TargetState.Staged))
-            { r.Message = r.State == TargetState.Staged ? "서버 재시작 — 적용 안 함 (스테이징만 됨)" : "서버 재시작"; r.State = TargetState.Skipped; }
+            { r.Message = r.State == TargetState.Staged ? "서버 재시작 — 적용 안 함 (브리지에 받아만 둔 상태)" : "서버 재시작"; r.State = TargetState.Skipped; }
             touched.Add(j);
         }
         // 적용 대기는 유지(브리지에 스테이징이 남아 있음). 승인만 받고 시작 전이었다면 승인을 풀어 다시 정지 확인을 받는다
@@ -161,7 +161,7 @@ public sealed class JobService : BackgroundService
             touched.Add(j);
         }
         // 서버가 꺼져 있는 동안 예약 시각이 한참 지난 작업은 몰래 실행하지 않고 취소 (야간 예약이 아침에 갑자기 도는 사고 방지)
-        touched.AddRange(CancelStale(DateTime.UtcNow, (what, late) => $"서버 중단 중 {what} {late}분 경과 ({StaleScheduleMinutes}분 초과) — 다시 예약하세요"));
+        touched.AddRange(CancelStale(DateTime.UtcNow, (what, late) => $"서버 중단 중 {what} {late}분 경과 ({StaleScheduleMinutes}분 초과) — 다시 예약"));
         foreach (var j in touched.Distinct()) Write(Snap(j));
     }
 
@@ -408,25 +408,25 @@ public sealed class JobService : BackgroundService
                       ApplyMode applyMode = ApplyMode.Approve, DateTime? notAfterUtc = null, bool recover = false)
     {
         var now = DateTime.UtcNow;
-        if (string.IsNullOrWhiteSpace(firmwareId)) throw new InvalidOperationException("펌웨어를 고르세요 (firmwareId)");
+        if (string.IsNullOrWhiteSpace(firmwareId)) throw new InvalidOperationException("펌웨어 선택 필요 (firmwareId)");
         if (!Enum.IsDefined(applyMode)) throw new InvalidOperationException("applyMode 는 Approve 또는 Immediate");
         var t = (targets ?? []).Distinct().OrderBy(x => x).ToList();
-        if (t.Count == 0) throw new InvalidOperationException("대상 호기가 없습니다");
+        if (t.Count == 0) throw new InvalidOperationException("대상 호기가 없음");
         if (t.Any(x => x is < 1 or > 99)) throw new InvalidOperationException("호기 번호는 1~99");
-        if (scheduledAtUtc is { } s && s < now.AddMinutes(-1)) throw new InvalidOperationException("예약 시각이 이미 지났습니다");
+        if (scheduledAtUtc is { } s && s < now.AddMinutes(-1)) throw new InvalidOperationException("예약 시각이 이미 지남");
         if (notAfterUtc is { } na)
         {
-            if (na <= now) throw new InvalidOperationException("마감 시각이 이미 지났습니다");
-            if (scheduledAtUtc is { } s2 && na <= s2) throw new InvalidOperationException("마감 시각이 예약 시각보다 앞섭니다");
+            if (na <= now) throw new InvalidOperationException("마감 시각이 이미 지남");
+            if (scheduledAtUtc is { } s2 && na <= s2) throw new InvalidOperationException("마감 시각이 예약 시각보다 앞섬");
         }
         Job j;
         JobRow row;
         lock (_lock)
         {
             // 펌웨어 확인과 작업 추가를 한 lock 안에서 (DeleteFirmwareIfUnused 가 보는 목록과 엇갈리지 않게, 순서는 작업 → 펌웨어)
-            if (_deletingFw.Contains(firmwareId)) throw new InvalidOperationException("펌웨어를 지우는 중입니다");
+            if (_deletingFw.Contains(firmwareId)) throw new InvalidOperationException("펌웨어를 지우는 중");
             var fw = _fw.Get(firmwareId) ?? throw new InvalidOperationException("펌웨어 없음");
-            if (recover && fw.Kind != FirmwareKind.Dsp) throw new InvalidOperationException("복구 적용은 메인보드 작업만 고를 수 있습니다");
+            if (recover && fw.Kind != FirmwareKind.Dsp) throw new InvalidOperationException("복구 적용은 메인보드 작업만 고를 수 있음");
             // 메인보드는 브리지가 짝 패키지를 받아 보관해야 굽는다 (브리지 0.9.0+) — 원본 없는 이전 등록은 배포하지 않는다
             if (fw.Kind == FirmwareKind.Dsp && PackageProblem(fw) is { } noPkg) throw new InvalidOperationException(noPkg);
             j = new Job
@@ -464,7 +464,7 @@ public sealed class JobService : BackgroundService
                     rows.Add(Finish(j, JobState.Cancelled, "취소"));
                     break;
                 case JobState.AwaitingApproval:
-                    rows.Add(Finish(j, JobState.Cancelled, "취소 — 적용 안 함 (브리지에는 스테이징만 남음)"));
+                    rows.Add(Finish(j, JobState.Cancelled, "취소 — 적용 안 함 (브리지에 받아만 둔 상태)"));
                     _log.LogInformation("job {Id}: 적용 대기 중 취소", j.Id);
                     break;
                 case JobState.Running when _running.TryGetValue(id, out var cts):
@@ -491,8 +491,8 @@ public sealed class JobService : BackgroundService
         {
             var j = _jobs.FirstOrDefault(x => x.Id == id);
             if (j is null) return false;
-            if (j.State != JobState.AwaitingApproval) throw new InvalidOperationException("적용 대기 중인 작업이 아닙니다");
-            if (j.NotAfter is { } na && na <= DateTime.UtcNow) throw new InvalidOperationException("마감 시각이 지났습니다 — 작업을 취소하고 다시 만드세요");
+            if (j.State != JobState.AwaitingApproval) throw new InvalidOperationException("적용 대기 중인 작업이 아님");
+            if (j.NotAfter is { } na && na <= DateTime.UtcNow) throw new InvalidOperationException("마감 시각이 지남 — 작업을 취소하고 다시 만들기");
             if (j.ApprovedAt is not null) return true;
             j.ApprovedAt = DateTime.UtcNow;
             row = Snap(j);
@@ -575,10 +575,10 @@ public sealed class JobService : BackgroundService
         lock (_lock)
         {
             var now = DateTime.UtcNow;
-            rows.AddRange(CancelStale(now, (what, late) => $"앞 작업이 길어져 {what} {late}분 경과 — 다시 예약하세요").Select(Snap));
+            rows.AddRange(CancelStale(now, (what, late) => $"앞 작업이 길어져 {what} {late}분 경과 — 다시 예약").Select(Snap));
             foreach (var j in _jobs.Where(j => j.State == JobState.AwaitingApproval && j.NotAfter is { } na && na <= now).ToList())
             {
-                rows.Add(Finish(j, JobState.Failed, "마감 시각 지남 — 적용 안 함 (스테이징만 됨)"));
+                rows.Add(Finish(j, JobState.Failed, "마감 시각 지남 — 적용 안 함 (브리지에 받아만 둔 상태)"));
                 _log.LogWarning("job {Id}: 적용 대기 중 마감 시각 지남", j.Id);
             }
             // 한 번에 한 작업만 (호기 순차 실행과 같은 이유: 무선·서버 부하, AGV 정지 확인)
@@ -647,7 +647,7 @@ public sealed class JobService : BackgroundService
                      : job.NotAfter is { } na && na <= DateTime.UtcNow ? "마감 시각 지남" : null;
             if (skip is not null)
             {
-                r.State = TargetState.Skipped; r.Message = applyPhase ? skip + " — 적용 안 함 (스테이징만 됨)" : skip;
+                r.State = TargetState.Skipped; r.Message = applyPhase ? skip + " — 적용 안 함 (브리지에 받아만 둔 상태)" : skip;
                 continue;
             }
             r.State = TargetState.Running; r.StartedAt = DateTime.UtcNow; r.FinishedAt = null; r.Committed = false;
@@ -659,7 +659,7 @@ public sealed class JobService : BackgroundService
                 else if (stagePhase) await StageDspAsync(fw!, r, ct);
                 else if (applyPhase) await ApplyDspAsync(fw!, r, job.Recover, ct);
                 else { await StageDspAsync(fw!, r, ct); await ApplyDspAsync(fw!, r, job.Recover, ct); }
-                if (stagePhase) { r.State = TargetState.Staged; r.Percent = 30; Add(r, "스테이징 완료 — 승인 대기"); }
+                if (stagePhase) { r.State = TargetState.Staged; r.Percent = 30; Add(r, "브리지가 펌웨어 받기 완료 — [적용 시작] 대기"); }
                 else { r.State = TargetState.Done; r.Percent = 100; }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -668,7 +668,7 @@ public sealed class JobService : BackgroundService
                 if (r.Committed)
                 {
                     // 브리지에는 중단 명령이 없다 — 이미 굽기·OTA 를 시작한 호기는 끝까지 진행되므로 결과를 heartbeat 로 따라가 본다
-                    r.Message = "취소 — 브리지는 계속 진행 (heartbeat 버전 확인)";
+                    r.Message = "취소 — 브리지는 계속 진행 (상태 신호 버전 확인)";
                     FollowUpAfterCancel(job, r);
                 }
                 else r.Message = "취소";
@@ -701,7 +701,7 @@ public sealed class JobService : BackgroundService
             }
         }
         foreach (var r in job.Results.Where(r => r.State == TargetState.Staged))
-        { r.State = TargetState.Skipped; r.Message = (ct.IsCancellationRequested ? "취소" : stop ? "앞 호기 실패로 중단" : "적용 안 함") + " (스테이징만 됨)"; }
+        { r.State = TargetState.Skipped; r.Message = (ct.IsCancellationRequested ? "취소" : stop ? "앞 호기 실패로 중단" : "적용 안 함") + " (브리지에 받아만 둔 상태)"; }
         job.State = ct.IsCancellationRequested ? JobState.Cancelled : job.Results.All(r => r.State == TargetState.Done) ? JobState.Done : JobState.Failed;
         job.FinishedAt = DateTime.UtcNow;
         Persist(job);
@@ -725,14 +725,14 @@ public sealed class JobService : BackgroundService
         var agv = _reg.Get(r.Agv);
         if (agv is null || !agv.Online(_opt.OfflineAfterSec))
         {
-            Add(r, $"heartbeat 대기 (최대 {OnlineWait.TotalSeconds:F0}초)");
+            Add(r, $"상태 신호 대기 (최대 {OnlineWait.TotalSeconds:F0}초)");
             var until = DateTime.UtcNow + OnlineWait;
             while (DateTime.UtcNow < until && (agv is null || !agv.Online(_opt.OfflineAfterSec)))
             {
                 await Task.Delay(500, ct);
                 agv = _reg.Get(r.Agv);
             }
-            if (agv is null || !agv.Online(_opt.OfflineAfterSec)) throw new InvalidOperationException($"호기 오프라인 (heartbeat 없음 {OnlineWait.TotalSeconds:F0}초)");
+            if (agv is null || !agv.Online(_opt.OfflineAfterSec)) throw new InvalidOperationException($"호기 오프라인 (상태 신호 없음 {OnlineWait.TotalSeconds:F0}초)");
         }
         if (agv.InConflict(_opt.OfflineAfterSec)) throw new InvalidOperationException("호기 번호 충돌 — 같은 번호의 장치가 둘");
         return agv;
@@ -746,13 +746,13 @@ public sealed class JobService : BackgroundService
     {
         if (!fw.HasPackage) return FirmwareStore.NoPackageDeploy;
         if (fw.FileOf(FirmwareStore.SlotPkg)!.Size > DspPkgRef.MaxBytes)
-            return $"패키지가 {fw.FileOf(FirmwareStore.SlotPkg)!.Size:N0}B — 브리지 보관 한도 {DspPkgRef.MaxBytes:N0}B 를 넘어 배포할 수 없습니다 (.out·.map 을 줄여 패키지를 다시 만드세요)";
+            return $"패키지가 {fw.FileOf(FirmwareStore.SlotPkg)!.Size:N0}B — 브리지 보관 한도 {DspPkgRef.MaxBytes:N0}B 를 넘어 배포할 수 없음 (.out·.map 을 줄여 패키지를 다시 만들기)";
         return null;
     }
 
     /// <summary>패키지 파티션 없음 안내 (브리지 0.9.0 파티션 표가 아닌 채 OTA 로만 올라온 브리지)</summary>
     internal static string PkgNoPartText(string fw) =>
-        $"브리지에 패키지(dsppkg) 파티션이 없음 (fw {fw}) — 16MB 파티션 표가 아닌 채 OTA 로 올라온 브리지. USB 로 파티션 표 다시 굽기 (호기 설정·스테이징 유지)";
+        $"브리지에 패키지(dsppkg) 파티션이 없음 (fw {fw}) — 16MB 파티션 표가 아닌 채 OTA 로 올라온 브리지. USB 로 파티션 표 다시 굽기 (호기 설정·받아 둔 펌웨어 유지)";
 
     /// <summary>패키지 보관 미지원 안내 (브리지 0.9.0 미만)</summary>
     internal static string PkgUnsupportedText(string fw) =>
@@ -767,16 +767,16 @@ public sealed class JobService : BackgroundService
         if (st.PkgNoPart) throw new InvalidOperationException(PkgNoPartText(st.Fw));
         // 패키지(.out·.map) 보관은 필수 — 보관을 모르는 0.9.0 미만 브리지에는 메인보드를 굽지 않는다
         if (!st.HasPkgArchive) throw new InvalidOperationException(PkgUnsupportedText(st.Fw));
-        if (st.DspState == "programming") throw new InvalidOperationException("브리지가 이미 메인보드를 프로그래밍 중");
+        if (st.DspState == "programming") throw new InvalidOperationException("브리지가 이미 메인보드를 굽는 중");
         return st;
     }
 
     async Task<(FirmwareFile file, DspfwInfo img)> LoadDspImageAsync(FirmwareEntry fw, CancellationToken ct)
     {
         // 주 파일(.dspfw)만 — 패키지로 올린 펌웨어는 .out·.map·.dsppkg 도 함께 있다
-        var file = fw.FileOf(FirmwareStore.SlotDspfw) ?? throw new InvalidOperationException($"메인보드 펌웨어 {fw.Version} 에 .dspfw 가 없습니다 — 다시 올리세요");
+        var file = fw.FileOf(FirmwareStore.SlotDspfw) ?? throw new InvalidOperationException($"메인보드 펌웨어 {fw.Version} 에 .dspfw 가 없음 — 다시 올리기");
         var img = DspfwImage.Parse(await File.ReadAllBytesAsync(_fw.PathOf(fw, file), ct))
-                  ?? throw new InvalidOperationException($"저장된 {file.FileName}: .dspfw 형식·CRC·블록 구조가 틀립니다 (dsp_pack.py 출력 파일을 다시 올리세요)");
+                  ?? throw new InvalidOperationException($"저장된 {file.FileName}: .dspfw 형식·CRC·블록 구조가 틀림 (dsp_pack.py 출력 파일을 다시 올리기)");
         return (file, img);
     }
 
@@ -804,8 +804,8 @@ public sealed class JobService : BackgroundService
     internal static string DspStageText(DspOtaResult x) => x.Stage switch
     {
         // 복구 적용: 부트로더가 HELLO 를 못 잡음 — 운용자가 메인보드 전원을 껐다 켜야 함. 브리지가 10초마다 보고하고 서버는 그때마다 대기 시한을 늘린다
-        "wait_power" => "메인보드 전원을 껐다 켜세요 — 브리지가 HELLO 를 보내며 부트로더를 기다리는 중 (최대 60초, 10초마다 보고·그동안 서버도 계속 기다림)",
-        "retry" => $"메인보드 굽기 재시도{(x.Pct > 0 ? $" {x.Pct}회째" : "")} — 지운 뒤 실패해 부트로더 HELLO 부터 다시",
+        "wait_power" => "메인보드 전원을 껐다 켜기 필요 — 브리지가 부트로더 응답을 기다리는 중 (최대 60초, 10초마다 보고·그동안 서버도 계속 기다림)",
+        "retry" => $"메인보드 굽기 재시도{(x.Pct > 0 ? $" {x.Pct}회째" : "")} — 지운 뒤 실패해 부트로더 접속부터 다시",
         "resend" => "보고가 없어 명령을 다시 보냄 (UDP 유실 대비)",
         "fail" => BridgeErrors.WithHint($"fail {x.Err}", x.Err),
         _ => x.Stage + (x.Pct >= 0 ? $" {x.Pct}%" : "") + (x.Ver.Length > 0 ? $" ver {x.Ver}" : "") + (x.Err.Length > 0 ? $" err {x.Err}" : ""),
@@ -820,11 +820,11 @@ public sealed class JobService : BackgroundService
         if (PackageProblem(fw) is { } noPkg) throw new InvalidOperationException(noPkg);   // 작업을 만든 뒤 펌웨어가 바뀌어도(서버 재시작 등) 패키지 없이는 보내지 않는다
         var (file, img) = await LoadDspImageAsync(fw, ct);
         var url = $"{BaseUrlFor(r.Agv)}/fw/{Uri.EscapeDataString(fw.Id)}/{Uri.EscapeDataString(file.FileName)}";
-        if (url.Length > DspUrlMax) throw new InvalidOperationException($"스테이징 URL 이 {url.Length}자 — 브리지 한도 {DspUrlMax}자 초과 (펌웨어 파일명을 줄여 다시 올리세요)");
+        if (url.Length > DspUrlMax) throw new InvalidOperationException($"펌웨어 받기 주소 이 {url.Length}자 — 브리지 한도 {DspUrlMax}자 초과 (펌웨어 파일명을 줄여 다시 올리기)");
         var pkg = await LoadPkgRefAsync(fw, r.Agv, ct);
         // 브리지 보고와 대조할 작업 번호 — 브리지가 u32 로 읽으므로 4,294,967,295 이하 (초 단위 시각 × 100 + 호기, 약 115일 주기)
         r.StageJob = (DateTimeOffset.UtcNow.ToUnixTimeSeconds() % 10_000_000) * 100 + r.Agv;
-        Add(r, $"현재 {(st.HasDsp ? st.Dsp : "?")} (부트로더 {st.DspBoot}) → {img.Version} 스테이징 {file.FileName} ({img.Size:N0}B) + 패키지 {pkg.Id} ({pkg.Size:N0}B)");
+        Add(r, $"현재 {(st.HasDsp ? st.Dsp : "?")} (부트로더 {st.DspBoot}) → {img.Version} 받기 시작: {file.FileName} ({img.Size:N0}B) + 패키지 {pkg.Id} ({pkg.Size:N0}B)");
         using var c = new DspOtaClient(_link, _reg.StatusOf, r.Agv);
         await c.StageAsync(url, img, pkg, r.StageJob, x => OnDspStage(r, x), ct);
     }
@@ -839,9 +839,9 @@ public sealed class JobService : BackgroundService
         var bytes = await File.ReadAllBytesAsync(_fw.PathOf(fw, file), ct);
         var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
         if (bytes.LongLength != file.Size || !string.Equals(sha, file.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"저장된 패키지 {file.FileName} 이 등록 때와 다릅니다 (파일 손상) — 같은 패키지를 다시 올리세요");
+            throw new InvalidOperationException($"저장된 패키지 {file.FileName} 이 등록 때와 다름 (파일 손상) — 같은 패키지를 다시 올리기");
         var url = $"{BaseUrlFor(agv)}/fw/{Uri.EscapeDataString(fw.Id)}/{Uri.EscapeDataString(file.FileName)}";
-        if (url.Length > DspUrlMax) throw new InvalidOperationException($"패키지 URL 이 {url.Length}자 — 브리지 한도 {DspUrlMax}자 초과 (패키지 파일명을 줄여 다시 올리세요)");
+        if (url.Length > DspUrlMax) throw new InvalidOperationException($"패키지 받기 주소 이 {url.Length}자 — 브리지 한도 {DspUrlMax}자 초과 (패키지 파일명을 줄여 다시 올리기)");
         var pkg = new DspPkgRef(url, bytes.LongLength, sha, fw.PkgId);
         if (pkg.Problem() is { } bad) throw new InvalidOperationException(bad);
         return pkg;
@@ -859,11 +859,11 @@ public sealed class JobService : BackgroundService
         var agv = await WaitOnlineAsync(r, ct);
         var st = CheckDspBridge(agv);
         var (_, img) = await LoadDspImageAsync(fw, ct);
-        if (r.StageJob == 0) throw new InvalidOperationException("스테이징 작업 번호 없음 — 다시 배포하세요");
+        if (r.StageJob == 0) throw new InvalidOperationException("받아 둔 펌웨어의 작업 번호 없음 — 다시 배포");
         // recover 는 운용자가 작업에서 고른 경우에만 (앱 버전 '?' 만으로 붙이지 않는다 — 살아 있는 구 앱 호기가 원시 모드에 오래 묶이지 않게).
         // recover 여도 브리지는 먼저 앱에 U 를 보내므로 앱이 살아 있으면 평소처럼 앱의 정지 확인을 거친다
         if (recover)
-            Add(r, "복구 적용 — 앱이 응답하지 않고 침묵하면 브리지가 부트로더로 바로 들어가고, 안 잡히면 최대 60초 동안 메인보드 전원 재투입을 기다림 (안내가 나오면 메인보드 전원을 껐다 켜세요, 그동안 RFID·ACS 중계 끊김)");
+            Add(r, "복구 적용 — 앱이 응답하지 않고 침묵하면 브리지가 부트로더로 바로 들어가고, 안 잡히면 최대 60초 동안 메인보드 전원 재투입을 기다림 (안내가 나오면 메인보드 전원 껐다 켜기, 그동안 RFID·ACS 중계 끊김)");
         else if (!st.HasDsp)
             Add(r, "메인보드 앱 버전 모름 (dsp=?) — 일반 적용: 앱이 응답하지 않으면 실패. 앱이 멈춘 호기면 '복구 적용' 작업으로 다시 배포");
         Add(r, $"적용{(recover ? " (복구)" : "")} — 메인보드 앱 정지, 약 20~30초");
@@ -880,7 +880,7 @@ public sealed class JobService : BackgroundService
         r.VersionAfter = ver;
         if (!DspVersion.Matches(ver, img.Version)) throw new InvalidOperationException($"적용 후 앱 버전 {ver} 이 이미지 {img.Version} 과 다름");
         var after = await WaitDspVersionAsync(r.Agv, img.Version, TimeSpan.FromSeconds(30), ct);
-        Add(r, $"완료 ver {after} (heartbeat 확인)");
+        Add(r, $"완료 ver {after} (상태 신호 확인)");
     }
 
     /// <summary>heartbeat 의 dsp 버전이 기대값(앞 8자)과 같아질 때까지</summary>
@@ -891,7 +891,7 @@ public sealed class JobService : BackgroundService
         {
             var cur = _reg.StatusOf(agv)?.Dsp;
             if (DspVersion.Matches(cur, expected)) return cur!;
-            if (DateTime.UtcNow >= until) throw new InvalidOperationException($"heartbeat 의 메인보드 버전이 {expected} 가 아님 (현재 {cur ?? "?"})");
+            if (DateTime.UtcNow >= until) throw new InvalidOperationException($"상태 신호의 메인보드 버전이 {expected} 가 아님 (현재 {cur ?? "?"})");
             await Task.Delay(500, ct);
         }
     }
@@ -940,12 +940,12 @@ public sealed class JobService : BackgroundService
                             if (st.StagedJob == r.StageJob) sawJob = true;
                             if (st.DspState == "programming") sawJob = programming = programmingHb = true;
                             else if (programmingHb && st.DspState == "staged")
-                            { End($"취소 — 브리지가 굽다가 실패 (스테이징 유지, 현재 앱 {st.Dsp}) — 호기 현황에서 확인하세요", st.Dsp); return; }
+                            { End($"취소 — 브리지가 굽다가 실패 (받아 둔 펌웨어 유지, 현재 앱 {st.Dsp}) — 호기 현황에서 확인", st.Dsp); return; }
                             if (sawJob && st.DspState == "idle" && st.StagedJob is null && DspVersion.Matches(st.Dsp, expected))
-                            { End($"취소 — 브리지가 끝까지 진행해 {st.Dsp} 로 올라감 (heartbeat 확인)", st.Dsp); return; }
+                            { End($"취소 — 브리지가 끝까지 진행해 {st.Dsp} 로 올라감 (상태 신호 확인)", st.Dsp); return; }
                             if (!programming && DateTime.UtcNow - t0 >= FollowUpNoApplyWait && _reg.Get(r.Agv)?.Online(_opt.OfflineAfterSec) == true)
                             {
-                                End($"취소 — 적용 안 됨 (브리지가 굽기를 시작하지 않음{(st.StagedJob == r.StageJob ? ", 스테이징 유지" : "")}, 현재 앱 {(st.HasDsp ? st.Dsp : "?")})", null);
+                                End($"취소 — 적용 안 됨 (브리지가 굽기를 시작하지 않음{(st.StagedJob == r.StageJob ? ", 받아 둔 펌웨어 유지" : "")}, 현재 앱 {(st.HasDsp ? st.Dsp : "?")})", null);
                                 return;
                             }
                         }
@@ -953,17 +953,17 @@ public sealed class JobService : BackgroundService
                     else if (st is not null && st.Fw == expected)
                     {
                         if (r.VersionBefore != expected)
-                        { End($"취소 — 브리지가 끝까지 진행해 {st.Fw} 로 올라감 (heartbeat 확인)", st.Fw); return; }
+                        { End($"취소 — 브리지가 끝까지 진행해 {st.Fw} 로 올라감 (상태 신호 확인)", st.Fw); return; }
                         if (r.PartBefore.Length > 0 && st.Part.Length > 0 && st.Part != r.PartBefore)
-                        { End($"취소 — 브리지가 끝까지 진행해 {st.Fw} 재설치 (새 슬롯 {st.Part} 로 재부팅, heartbeat 확인)", st.Fw); return; }
+                        { End($"취소 — 브리지가 끝까지 진행해 {st.Fw} 재설치 (새 슬롯 {st.Part} 로 재부팅, 상태 신호 확인)", st.Fw); return; }
                     }
                     await Task.Delay(500, _stopping);
                 }
                 var now = _reg.StatusOf(r.Agv);
                 var cur = (dsp ? now?.Dsp : now?.Fw) ?? "?";
                 Add(r, !dsp && r.VersionBefore == expected
-                    ? $"취소 — 버전 변화 없음 (재설치 여부 미확인, 현재 {cur}{(now?.Part is { Length: > 0 } p ? $" {p}" : "")}) — 호기 현황에서 확인하세요"
-                    : $"취소 — {FollowUpTimeout.TotalMinutes:0.#}분 안에 결과 확인 안 됨 (현재 {cur}) — 호기 현황에서 확인하세요");
+                    ? $"취소 — 버전 변화 없음 (재설치 여부 미확인, 현재 {cur}{(now?.Part is { Length: > 0 } p ? $" {p}" : "")}) — 호기 현황에서 확인"
+                    : $"취소 — {FollowUpTimeout.TotalMinutes:0.#}분 안에 결과 확인 안 됨 (현재 {cur}) — 호기 현황에서 확인");
                 Persist(job);
             }
             catch (OperationCanceledException) { }
@@ -999,11 +999,11 @@ public sealed class JobService : BackgroundService
             }
             if (_reg.StatusOf(r.Agv)?.Ota == "pending")
                 throw new InvalidOperationException("브리지가 이전 업데이트를 확정하지 못함 (ota=pending 유지, PING 10초) — 새 펌웨어는 부팅 180초 안에 PING 으로 확정해야 하며, " +
-                                                    "서버가 heartbeat 의 ota=pending 을 보면 5초마다 자동 PING 한다. 재부팅하면 이전 펌웨어로 롤백되니 호기 현황에서 확정(valid)을 확인한 뒤 다시 배포");
+                                                    "서버가 5초마다 자동 전송. 재부팅하면 이전 펌웨어로 복귀 — 호기 현황에서 확정(valid) 확인 후 다시 배포");
         }
-        var file = fw.FileOf(FirmwareStore.SlotEsp) ?? throw new InvalidOperationException($"브리지 펌웨어 {fw.Version} 에 .bin 이 없습니다 — 다시 올리세요");
+        var file = fw.FileOf(FirmwareStore.SlotEsp) ?? throw new InvalidOperationException($"브리지 펌웨어 {fw.Version} 에 .bin 이 없음 — 다시 올리기");
         var url = $"{BaseUrlFor(r.Agv)}/fw/{Uri.EscapeDataString(fw.Id)}/{Uri.EscapeDataString(file.FileName)}";
-        if (url.Length > EspUrlMax) throw new InvalidOperationException($"OTA URL 이 {url.Length}자 — 브리지 한도 {EspUrlMax}자 초과 (펌웨어 파일명을 줄여 다시 올리세요)");
+        if (url.Length > EspUrlMax) throw new InvalidOperationException($"펌웨어 받기 주소 이 {url.Length}자 — 브리지 한도 {EspUrlMax}자 초과 (펌웨어 파일명을 줄여 다시 올리기)");
         var client = new EspOtaClient(_link, _reg.StatusOf);
         r.Percent = 10;
         r.Committed = true;   // OTA_START 를 보내면 브리지는 받아서 재부팅까지 간다

@@ -19,7 +19,7 @@
         <NavLink href="acs-agvs"><span class="ic">⇄</span>ACS AGV 연결</NavLink>
         <div class="grp">배포</div>
         <NavLink href="firmware"><span class="ic">▣</span>펌웨어</NavLink>
-        <NavLink href="jobs"><span class="ic">↻</span>배포 작업 @if (awaiting > 0) { <span class="nav-badge warn" title="스테이징을 마치고 승인을 기다리는 작업">@awaiting</span> } else if (running > 0) { <span class="nav-badge">진행 @running</span> } else if (scheduled > 0) { <span class="nav-badge">예약 @scheduled</span> }</NavLink>
+        <NavLink href="jobs"><span class="ic">↻</span>배포 작업 @if (awaiting > 0) { <span class="nav-badge warn" title="AGV 정지 확인 후 [적용 시작]을 눌러야 하는 작업">적용 대기 @awaiting</span> } else if (running > 0) { <span class="nav-badge">진행 @running</span> } else if (scheduled > 0) { <span class="nav-badge">예약 @scheduled</span> }</NavLink>
         <div class="grp">진단</div>
         <NavLink href="config"><span class="ic">⚙</span>호기 설정</NavLink>
         <NavLink href="wifi"><span class="ic">◌</span>Wi-Fi 분석</NavLink>
@@ -29,16 +29,18 @@
         <NavLink href="settings"><span class="ic">☰</span>설정</NavLink>
         <div class="foot">
             <div><span class="dot @(online > 0 ? "ok" : total > 0 ? "bad" : "")"></span>호기 @online / @total 온라인</div>
-            <div>ACS 중계 @(Acs.Enabled ? (Acs.Connected ? "연결" : "끊김") : "사용 안 함")</div>
-            <div>ACS 위치 API @(AcsApi.Enabled ? (AcsApi.LogOnly ? "로그만" : AcsApi.FailStreak > 0 ? "오류" : "발행 중") : "사용 안 함")</div>
-            <div>UDP :@Opt.Value.UdpPort @(Link.BindError is null ? "" : "⚠")</div>
+            <div>ACS 통신 중계: @(Acs.Enabled ? (Acs.Connected ? "연결됨" : "끊김") : "사용 안 함")</div>
+            <div>ACS 위치 전송: @(AcsApi.Enabled ? (AcsApi.LogOnly ? "전송 안 함(기록만)" : AcsApi.FailStreak > 0 ? "오류" : "전송 중") : "사용 안 함")</div>
+            <div>브리지 수신 포트: UDP @Opt.Value.UdpPort @(Link.BindError is null ? "" : "⚠ 열기 실패")</div>
             <div title="@Upd.ChannelName @Upd.Commit">v@(Upd.CurrentText) · @Upd.ChannelName</div>
-            <button type="button" class="theme-btn" onclick="gwTheme()" title="라이트/다크 전환">화면 밝기 전환</button>
+            <button type="button" class="theme-btn" onclick="gwTheme()">밝은/어두운 화면 전환</button>
         </div>
     </nav>
+    @* 더보기가 열린 동안 Esc 로 닫기 — 초점은 탭 바·시트 안에 있다 *@
+    <div class="menus" @onkeydown="MenuKey">
     <nav class="tabbar" aria-label="하단 메뉴">
         <NavLink href="" Match="NavLinkMatch.All">호기 현황</NavLink>
-        <NavLink href="jobs">배포 작업 @if (awaiting > 0) { <span class="nav-badge warn">@awaiting</span> }</NavLink>
+        <NavLink href="jobs">배포 작업 @if (awaiting > 0) { <span class="nav-badge warn" aria-label="적용 대기 @awaiting 건">@awaiting</span> }</NavLink>
         <NavLink href="firmware">펌웨어</NavLink>
         <button type="button" class="tab @(more ? "on" : "")" aria-expanded="@(more ? "true" : "false")" @onclick="() => more = !more">더보기@(Upd.Stage is UpdateStage.Available or UpdateStage.Ready ? " ●" : "")</button>
     </nav>
@@ -53,30 +55,31 @@
             <NavLink href="trace">통신 로그</NavLink>
             <NavLink href="update">서버 업데이트 @(Upd.Stage is UpdateStage.Available or UpdateStage.Ready ? "●" : "")</NavLink>
             <NavLink href="settings">설정</NavLink>
-            <button type="button" onclick="gwTheme()">화면 밝기 전환</button>
+            <button type="button" onclick="gwTheme()">밝은/어두운 화면 전환</button>
         </div>
     }
+    </div>
     <main class="content">
         @if (Link.BindError is { } be)
         {
-            <div class="banner err">⚠ <b>@be</b> — 10초마다 다시 시도합니다</div>
+            <div class="banner err">⚠ <b>@be</b> — 10초마다 자동 재시도</div>
         }
         @if (Upd.Stage == UpdateStage.Ready)
         {
-            <div class="banner info">서버 <b>@(Upd.Latest?.Tag)</b> 준비됨 → <a href="update">서버 업데이트</a></div>
+            <div class="banner info">서버 새 버전 <b>@(Upd.Latest?.Tag)</b> 받기 완료 · 적용 전 → <a href="update">서버 업데이트에서 적용</a></div>
         }
         @* 화면 처리기에서 예외가 나도 회로가 끊기지 않게 — 오류를 보여 주고, 다른 화면으로 가거나 '다시 시도'로 복구 *@
         <ErrorBoundary @ref="boundary">
             <ChildContent>@Body</ChildContent>
             <ErrorContent Context="ex">
-                <div class="error-box" role="alert">화면 처리 중 오류가 났습니다: @ex.Message <button @onclick="Recover">다시 시도</button></div>
+                <div class="error-box" role="alert">화면 처리 오류: @ex.Message <button @onclick="Recover">다시 시도</button></div>
             </ErrorContent>
         </ErrorBoundary>
     </main>
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    화면 연결에 오류가 났습니다. <a href="." class="reload">새로 고침</a> <span class="dismiss">🗙</span>
+    화면 오류 — <a href="." class="reload">페이지 새로 고침</a> 필요 <button type="button" class="dismiss" aria-label="닫기">🗙</button>
 </div>
 
 @code {
@@ -85,6 +88,7 @@
     ErrorBoundary? boundary;
     void OnNav(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(() => { more = false; StateHasChanged(); });
     protected override void OnParametersSet() => boundary?.Recover();   // 화면을 옮기면 오류 표시를 거둔다
+    void MenuKey(KeyboardEventArgs e) { if (e.Key == "Escape") more = false; }
     void Recover() => boundary?.Recover();
     protected override void OnInitialized() { Nav.LocationChanged += OnNav; Reg.Changed += OnChanged; Upd.Changed += OnChanged; Jobs.Changed += OnChanged; Refresh(); }
     void Refresh()

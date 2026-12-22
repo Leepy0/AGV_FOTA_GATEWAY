@@ -9,35 +9,35 @@
 @implements IDisposable
 
 <PageTitle>구역 · AGV FOTA</PageTitle>
-<h1>구역 (호기 소속)</h1>
-<p class="muted">제품군 → 층 → 라인 → 공정 → 라우트 · 항목을 누르면 그 아래 호기 전체를 배포 대상으로</p>
+<h1>구역</h1>
+<p class="muted">호기가 속한 제품군 → 층 → 라인 → 공정 → 라우트 · 구역을 고르면 그 구역의 호기만 표시</p>
 
 <div class="banner @(Inv.Enabled ? (Inv.FailStreak > 0 ? "err" : "info") : "")">
-    ACS 소속 받기: @(Inv.Enabled ? $"켜짐 · {Inv.Target} · 마지막 {Inv.LastTry?.ToLocalTime().ToString("HH:mm:ss") ?? "-"} {Inv.LastResult}" : "꺼짐 (AcsInventory.Enabled)")
+    ACS 서버에서 구역 정보 받기: @(Inv.Enabled ? $"사용 중 · {(Inv.LastTry is { } lt ? $"{lt.ToLocalTime():HH:mm:ss} {Inv.PublicResult}" : "아직 받지 않음")}" : "사용 안 함 — 아래에서 직접 입력하거나 CSV 로 등록")
     <span class="row-buttons inline">
-        <button @onclick="Preview" disabled="@busy">응답 미리보기</button>
-        <button @onclick="Pull" disabled="@(busy || !Inv.Enabled)">지금 받기</button>
+        <button @onclick="Preview" disabled="@busy" title="구역 정보를 저장하지 않고 받은 내용만 표시">받아올 내용 미리보기</button>
+        <button @onclick="Pull" disabled="@(busy || !Inv.Enabled)">지금 받아서 반영</button>
     </span>
 </div>
 @if (Inv.Enabled && Inv.LastWarnings.Count > 0)
 {
-    <div class="banner warn">ACS 소속 경고: @string.Join(" · ", Inv.LastWarnings.Take(3))@(Inv.LastWarnings.Count > 3 ? $" … 외 {Inv.LastWarnings.Count - 3}건" : "")</div>
+    <div class="banner warn">⚠ ACS 구역 정보 확인 필요: @string.Join(" · ", Inv.LastWarnings.Take(3))@(Inv.LastWarnings.Count > 3 ? $" … 외 {Inv.LastWarnings.Count - 3}건" : "")</div>
 }
-@if (Store.StartupError is { } se) { <div class="banner err">소속 저장소: @se</div> }
-@if (Store.DuplicatePaths is { Count: > 0 } dup) { <div class="banner err">같은 경로의 구역이 둘 이상 있습니다 (선택·배포 대상이 틀릴 수 있음): @string.Join(", ", dup)</div> }
-@if (preview is not null) { <pre class="log">@preview</pre> }
+@if (Store.StartupError is { } se) { <div class="banner err">구역 정보 읽기 오류: @se</div> }
+@if (Store.DuplicatePaths is { Count: > 0 } dup) { <div class="banner err">⚠ 이름이 같은 구역이 둘 이상 — 배포 대상이 잘못 선택될 수 있음, 이름 수정 필요: @string.Join(", ", dup)</div> }
+@if (preview is not null) { <pre class="log" tabindex="0">@preview</pre> }
 
 <div class="split">
     <section class="card tree-card">
-        <h2>트리 <span class="muted small">@Store.Count 대 등록 · 온라인 @Reg.Snapshot().Count(a => a.Online(Opt.Value.OfflineAfterSec))</span></h2>
+        <h2>구역 목록 <span class="muted small">@Store.Count 대 등록 · 온라인 @Reg.Snapshot().Count(a => a.Online(Opt.Value.OfflineAfterSec))</span></h2>
         @if (Store.Count == 0)
         {
-            <div class="empty">등록된 소속이 없습니다. 오른쪽에서 직접 넣거나 CSV 를 붙여 넣으세요.</div>
+            <div class="empty">등록된 구역 없음 — 아래 [호기 한 대 등록] 또는 [CSV 로 여러 대 등록] 사용</div>
         }
         else
         {
             <ul class="tree">
-                <li><a class="@(sel == "" ? "on" : "")" tabindex="0" role="button" aria-current="@(sel == "" ? "true" : null)" @onclick='() => Select("")' @onkeydown='e => OnItemKey(e, "")'>전체 <span class="cnt">@Store.Tree.Count</span></a></li>
+                <li><button type="button" class="node @(sel == "" ? "on" : "")" aria-current="@(sel == "" ? "true" : null)" @onclick='() => Select("")'>전체 <span class="cnt">@Store.Tree.Count</span></button></li>
                 @foreach (var n in Store.Tree.Children) { @RenderNode(n) }
             </ul>
         }
@@ -46,14 +46,14 @@
     <section class="card">
         <h2>@(string.IsNullOrEmpty(sel) ? "전체 호기" : sel) <span class="muted small">@Selected.Count 대</span></h2>
         <div class="row-buttons">
-            <a class="button" href="jobs?group=@Uri.EscapeDataString(sel)">이 호기들에 배포 →</a>
+            <a class="button" href="jobs?group=@Uri.EscapeDataString(sel)">이 구역 호기에 펌웨어 배포</a>
             <a class="button" href="?path=@Uri.EscapeDataString(sel)" @onclick:preventDefault @onclick='() => Nav.NavigateTo("/?group=" + Uri.EscapeDataString(sel))'>호기 현황에서 보기</a>
-            <a class="button" href="api/groups/export.csv" target="_blank">CSV 내려받기</a>
+            <a class="button" href="api/groups/export.csv" target="_blank">전체 구역 CSV 저장</a>
         </div>
         @if (rowMsg is not null) { <div class="msg err" role="alert">@rowMsg</div> }
-        <div class="table-wrap">
-        <table class="grid">
-            <thead><tr><th>호기</th><th>상태</th><th>제품군</th><th>층</th><th>라인</th><th>공정</th><th>라우트</th><th>이름</th><th>출처</th><th>브리지 / 메인보드</th><th></th></tr></thead>
+        <div class="table-wrap" tabindex="0" role="group" aria-label="구역의 호기 목록">
+        <table class="grid cards">
+            <thead><tr><th>호기</th><th>상태</th><th>제품군</th><th>층</th><th>라인</th><th>공정</th><th>라우트</th><th>표시 이름</th><th>등록 방법</th><th>펌웨어 (브리지 / 메인보드)</th><th class="act"><span class="sr-only">수정·삭제</span></th></tr></thead>
             <tbody>
                 @foreach (var agv in Selected)
                 {
@@ -64,24 +64,24 @@
                     {
                         <tr class="editing">
                             <td><b>@agv.ToString("D2")</b></td>
-                            <td><span class="dot @(on ? "ok" : "bad")"></span></td>
-                            @for (int i = 0; i < AgvGroup.Levels; i++) { var lv = i; <td><input class="cell" @bind="editVals[lv]" list="lv@(lv)" placeholder="@AgvGroup.LevelNames[lv]" aria-label="@AgvGroup.LevelNames[lv]" /></td> }
-                            <td><input class="cell" @bind="editName" aria-label="표시 이름" /></td>
-                            <td class="small">manual</td>
-                            <td class="small">@st?.Status?.Fw / @(st?.Status is { } s2 && s2.HasDsp ? s2.Dsp : "-")</td>
-                            <td><button class="primary" @onclick="SaveEdit">저장</button> <button @onclick="() => edit = null">취소</button></td>
+                            <td data-label="상태"><span class="dot @(on ? "ok" : "bad")"></span>@(on ? "온라인" : "오프라인")</td>
+                            @for (int i = 0; i < AgvGroup.Levels; i++) { var lv = i; <td data-label="@AgvGroup.LevelNames[lv]"><input class="cell" @bind="editVals[lv]" list="lv@(lv)" placeholder="@AgvGroup.LevelNames[lv]" aria-label="@AgvGroup.LevelNames[lv]" /></td> }
+                            <td data-label="표시 이름"><input class="cell" @bind="editName" aria-label="표시 이름" /></td>
+                            <td class="small" data-label="등록 방법">직접 입력</td>
+                            <td class="small" data-label="펌웨어">@(st?.Status?.Fw ?? "-") / @(st?.Status is { } s2 && s2.HasDsp ? s2.Dsp : "-")</td>
+                            <td class="act"><button class="primary" @onclick="SaveEdit">저장</button> <button @onclick="() => edit = null">취소</button></td>
                         </tr>
                     }
                     else
                     {
                         <tr>
                             <td><b>@agv.ToString("D2")</b></td>
-                            <td><span class="dot @(st is null ? "" : on ? "ok" : "bad")"></span>@(st is null ? "미접속" : on ? "온라인" : "오프라인")</td>
-                            @for (int i = 0; i < AgvGroup.Levels; i++) { <td>@(a?.Group[i])</td> }
-                            <td>@a?.Name</td>
-                            <td class="small" title="@(a?.UpdatedAt.ToLocalTime().ToString("MM-dd HH:mm"))">@a?.Source</td>
-                            <td class="small">@st?.Status?.Fw / @(st?.Status is { } s3 && s3.HasDsp ? s3.Dsp : "-")</td>
-                            <td><button @onclick="() => BeginEdit(agv)">수정</button> <button @onclick="() => Remove(agv)">삭제</button></td>
+                            <td data-label="상태"><span class="dot @(st is null ? "" : on ? "ok" : "bad")"></span>@(st is null ? "접속 기록 없음" : on ? "온라인" : "오프라인")</td>
+                            @for (int i = 0; i < AgvGroup.Levels; i++) { <td data-label="@AgvGroup.LevelNames[i]">@(a?.Group[i])</td> }
+                            <td data-label="표시 이름">@a?.Name</td>
+                            <td class="small" data-label="등록 방법" title="@(a is null ? "" : $"{a.UpdatedAt.ToLocalTime():MM-dd HH:mm} 등록")">@SourceName(a?.Source)</td>
+                            <td class="small" data-label="펌웨어">@(st?.Status?.Fw ?? "-") / @(st?.Status is { } s3 && s3.HasDsp ? s3.Dsp : "-")</td>
+                            <td class="act"><button @onclick="() => BeginEdit(agv)" aria-label="@($"{agv:D2} 호기 구역 수정")">수정</button><button @onclick="() => Remove(agv)" aria-label="@($"{agv:D2} 호기 구역 삭제")">삭제</button></td>
                         </tr>
                     }
                 }
@@ -94,19 +94,19 @@
             <datalist id="lv@(lv)">@foreach (var v in Store.Snapshot().Select(x => x.Group[lv]).Where(v => v.Length > 0).Distinct().OrderBy(v => v)) { <option value="@v" /> }</datalist>
         }
 
-        <h2 class="mt-4">직접 추가</h2>
+        <h2 class="mt-4">호기 한 대 등록</h2>
         <div class="form row">
-            <div class="m3-field w-sm"><input  @bind="newAgv" placeholder="7" /><label>호기</label></div>
-            @for (int i = 0; i < AgvGroup.Levels; i++) { var lv = i; <div class="m3-field w-md"><input placeholder=" "  @bind="newVals[lv]" list="lv@(lv)" /><label>@AgvGroup.LevelNames[lv]</label></div> }
-            <button class="primary" @onclick="AddOne">추가</button>
-            @if (msg is not null) { <span class="msg @(err ? "err" : "")">@msg</span> }
+            <div class="m3-field w-sm"><input id="gn-agv" @bind="newAgv" placeholder=" " inputmode="numeric" /><label for="gn-agv">호기 번호</label></div>
+            @for (int i = 0; i < AgvGroup.Levels; i++) { var lv = i; <div class="m3-field w-md"><input id="gn-@lv" placeholder=" " @bind="newVals[lv]" list="lv@(lv)" /><label for="gn-@lv">@AgvGroup.LevelNames[lv]</label></div> }
+            <button class="primary" @onclick="AddOne">구역 등록</button>
+            @if (msg is not null) { <span class="msg @(err ? "err" : "")" role="status">@msg</span> }
         </div>
-        <p class="muted small">같은 호기를 다시 넣으면 덮어씁니다</p>
 
-        <h2 class="mt-4">CSV 붙여넣기 (일괄)</h2>
-        <textarea class="csv" @bind="csv" rows="5" aria-label="CSV 붙여넣기" placeholder="@CsvPlaceholder"></textarea>
-        <div class="row-buttons"><button @onclick="ImportCsv" disabled="@string.IsNullOrWhiteSpace(csv)">가져오기</button> <span class="muted small">엑셀에서 복사해 붙여넣기 · 첫 줄 머리글은 건너뜀</span></div>
-        @if (csvResult is not null) { <div class="msg @(csvErr ? "err" : "")">@csvResult</div> }
+        <h2 class="mt-4">CSV 로 여러 대 등록</h2>
+        <p class="help" id="csv-h">열 순서: <code>@GroupCsv.Header</code> · 엑셀에서 복사해 붙여넣기 가능 · 첫 줄이 열 이름이면 자동 제외</p>
+        <textarea class="csv" @bind="csv" @bind:event="oninput" rows="5" aria-label="등록할 CSV 내용" aria-describedby="csv-h" placeholder="@CsvPlaceholder"></textarea>
+        <div class="row-buttons"><button @onclick="ImportCsv" disabled="@string.IsNullOrWhiteSpace(csv)">붙여넣은 내용 등록</button></div>
+        @if (csvResult is not null) { <div class="msg @(csvErr ? "err" : "")" role="status">@csvResult</div> }
     </section>
 </div>
 
@@ -134,9 +134,9 @@
     void OnChanged() => InvokeAsync(StateHasChanged);
     public void Dispose() { Store.Changed -= OnChanged; Reg.Changed -= OnChanged; Inv.Changed -= OnChanged; }
 
+    static string SourceName(string? s) => s switch { "manual" => "직접 입력", "acs" => "ACS 서버", "import" => "CSV", _ => s ?? "" };
     void Select(string path) { sel = path; edit = null; rowMsg = null; }
     void ToggleCollapse(string path) { if (!collapsed.Remove(path)) collapsed.Add(path); }
-    void OnItemKey(KeyboardEventArgs e, string path) { if (e.Key is "Enter" or "NumpadEnter") Select(path); }
 
     RenderFragment RenderNode(GroupNode n) => __builder =>
     {
@@ -144,13 +144,13 @@
         <li>
             @if (n.Children.Count == 0)
             {
-                <button type="button" class="tw" disabled aria-hidden="true" tabindex="-1">·</button>
+                <span class="tw" aria-hidden="true"></span>
             }
             else
             {
                 <button type="button" class="tw" aria-expanded="@(open ? "true" : "false")" aria-label="@($"{n.Name} {(open ? "접기" : "펼치기")}")" @onclick="() => ToggleCollapse(n.Path)">@(open ? "▾" : "▸")</button>
             }
-            <a class="@(sel == n.Path ? "on" : "") lv@(n.Level)" tabindex="0" role="button" aria-current="@(sel == n.Path ? "true" : null)" @onclick="() => Select(n.Path)" @onkeydown="e => OnItemKey(e, n.Path)" title="@n.LevelName">@n.Name <span class="cnt">@n.Count</span></a>
+            <button type="button" class="node @(sel == n.Path ? "on" : "") lv@(n.Level)" aria-current="@(sel == n.Path ? "true" : null)" @onclick="() => Select(n.Path)" title="@n.LevelName">@n.Name <span class="cnt">@n.Count</span></button>
             @if (open && n.Children.Count > 0)
             {
                 <ul>@foreach (var c in n.Children) { @RenderNode(c) }</ul>
@@ -179,18 +179,21 @@
     async Task Remove(int agv)
     {
         rowMsg = null;
-        if (!await JS.ConfirmAsync($"{agv:D2} 호기 소속 삭제", "소속 삭제", danger: true)) return;
+        if (!await JS.ConfirmAsync($"{agv:D2} 호기 구역 등록 삭제\n호기 자체와 펌웨어는 그대로 유지", "구역 등록 삭제", danger: true)) return;
         try { Store.Remove(agv); }
         catch (Exception e) { rowMsg = $"{agv:D2} 삭제 실패: {e.Message}"; }
     }
-    void AddOne()
+    async Task AddOne()
     {
         msg = null; err = false;
-        if (!int.TryParse(newAgv, out var agv) || agv is < 1 or > 99) { msg = "호기 번호는 1~99"; err = true; return; }
+        if (!int.TryParse(newAgv, out var agv) || agv is < 1 or > 99) { msg = "호기 번호 입력 필요 (1~99)"; err = true; return; }
         var g = AgvGroup.Trimmed(newVals[0], newVals[1], newVals[2], newVals[3], newVals[4]);
-        try { Store.Set(agv, g); }
-        catch (Exception e) { msg = $"{agv:D2} 추가 실패: {e.Message}"; err = true; return; }
-        msg = $"{agv:D2} → {g.Path}";
+        // 이미 등록된 호기면 지금 구역을 보여 주고 확인받는다 (조용히 덮어쓰지 않게)
+        if (Store.Get(agv) is { } old && old.Group.Path != g.Path
+            && !await JS.ConfirmAsync($"{agv:D2} 호기는 이미 등록됨 — 구역 변경\n현재 구역: {old.Group.Path}\n새 구역: {g.Path}", "구역 변경", danger: true)) return;
+        try { Store.Set(agv, g, Store.Get(agv)?.Name ?? ""); }
+        catch (Exception e) { msg = $"{agv:D2} 등록 실패: {e.Message}"; err = true; return; }
+        msg = $"{agv:D2} 호기 등록 완료 → {g.Path}";
         newAgv = "";
     }
     void ImportCsv()
@@ -201,11 +204,11 @@
         catch (Exception e)
         {
             csvErr = true;
-            csvResult = $"저장 실패 — 반영 안 됨 ({items.Count}대): {e.Message}" + (errors.Count > 0 ? " · 오류: " + string.Join("; ", errors.Take(5)) : "");
+            csvResult = $"등록 실패 ({items.Count}대) — 기존 구역 유지: {e.Message}" + (errors.Count > 0 ? " · 잘못된 줄: " + string.Join("; ", errors.Take(5)) : "");
             return;
         }
         csvErr = errors.Count > 0;
-        csvResult = $"{n}대 반영" + (errors.Count > 0 ? " · 오류: " + string.Join("; ", errors.Take(5)) + (errors.Count > 5 ? $" … 외 {errors.Count - 5}건" : "") : "");
+        csvResult = $"{n}대 등록 완료" + (errors.Count > 0 ? $" · {errors.Count}줄 제외: " + string.Join("; ", errors.Take(5)) + (errors.Count > 5 ? $" … 외 {errors.Count - 5}건" : "") : "");
         if (n > 0 && errors.Count == 0) csv = "";
     }
     async Task Preview()
@@ -215,12 +218,12 @@
         {
             var (http, parsed, sample) = await Inv.PreviewAsync();
             preview = !http.Ok || parsed is null
-                ? $"{http}\n{sample}"
-                : $"{http} · {parsed.TotalRecords}건 중 {parsed.Items.Count}대 해석" + (parsed.RejectReason is { } why ? $" · 반영 안 됨: {why}" : "") + "\n" +
+                ? AcsInventoryPullService.PublicProblem(http) + "\n주소 확인·변경은 설정 화면에서 (관리자 토큰 필요)"
+                : $"받은 {parsed.TotalRecords}건 중 호기 {parsed.Items.Count}대 확인 (아직 반영 안 함)" + (parsed.RejectReason is { } why ? $" · 반영 불가: {why}" : "") + "\n" +
                   string.Join("\n", parsed.Items.Take(20).Select(i => $"  {i.Agv:D2} {i.Name,-10} {i.Group.Path}")) +
-                  (parsed.Items.Count > 20 ? $"\n  … {parsed.Items.Count - 20}대 더" : "") +
-                  (parsed.Warnings.Count > 0 ? "\n경고:\n  " + string.Join("\n  ", parsed.Warnings.Take(10)) : "") +
-                  "\n--- 응답 원문 (앞부분) ---\n" + sample;
+                  (parsed.Items.Count > 20 ? $"\n  … 외 {parsed.Items.Count - 20}대" : "") +
+                  (parsed.Warnings.Count > 0 ? "\n확인 필요:\n  " + string.Join("\n  ", parsed.Warnings.Take(10)) : "") +
+                  "\n--- ACS 가 보낸 원문 (앞부분) ---\n" + sample;
         }
         catch (Exception e) { preview = "오류: " + e.Message; }
         finally { busy = false; }
@@ -228,7 +231,7 @@
     async Task Pull()
     {
         busy = true;
-        try { preview = await Inv.PullAsync(); }
+        try { await Inv.PullAsync(); preview = Inv.PublicResult; }
         catch (Exception e) { preview = "오류: " + e.Message; }   // 회로가 죽지 않게 — 화면 메시지로
         finally { busy = false; }
     }
